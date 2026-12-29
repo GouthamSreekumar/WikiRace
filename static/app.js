@@ -48,6 +48,7 @@
     disqualified: false,
     players: [],
     yourPath: [],
+    canGoBack: false,
     startedAt: null,
     clockOffset: 0, // server_now - client_now_sec
     countdownStartAt: null,
@@ -128,6 +129,17 @@
     }
   }
 
+  function updateBackButton() {
+    const btn = $("btn-back-article");
+    if (!btn) return;
+    btn.disabled =
+      !state.canGoBack ||
+      state.roomState !== "RUNNING" ||
+      state.movePending ||
+      state.articleLocked ||
+      state.disqualified;
+  }
+
   function setMovePending(pending, loadingTitle = "") {
     state.movePending = pending;
     const bar = $("move-loading-bar");
@@ -137,6 +149,7 @@
     if (frame) {
       frame.classList.toggle("loading", pending);
     }
+    updateBackButton();
   }
 
   // Back-button guard while racing
@@ -1210,6 +1223,7 @@
     } else {
       $("disqualified-overlay").classList.add("hidden");
     }
+    updateBackButton();
   }
 
   function renderGameView(article) {
@@ -1244,6 +1258,7 @@
       extractEl: $("target-info-extract"),
     });
     $("race-clicks").textContent = String(Math.max(0, state.yourPath.length - 1));
+    updateBackButton();
     renderPathTrail();
     renderPlayerList($("race-players-list"), state.players, true);
     renderArticle(article);
@@ -1258,6 +1273,7 @@
     $("disqualified-overlay").classList.add("hidden");
     state.articleLocked = true;
     $("article-frame").classList.add("locked");
+    state.canGoBack = false;
     setMovePending(false);
     showView("results");
 
@@ -1484,6 +1500,7 @@
     state.username = "";
     state.players = [];
     state.yourPath = [];
+    state.canGoBack = false;
     setMovePending(false);
     showView("landing");
   }
@@ -1518,6 +1535,7 @@
         state.startedAt = msg.started_at;
         state.players = msg.players || [];
         state.yourPath = msg.your_path || [];
+        state.canGoBack = Boolean(msg.can_go_back);
         const selfPlayer = state.players.find((p) => p.username === state.username);
         state.disqualified = Boolean(selfPlayer && selfPlayer.disqualified);
         if (typeof msg.server_now === "number") {
@@ -1600,12 +1618,14 @@
           thumbnail_url: state.endConfig?.thumbnail_url || null,
         };
         state.yourPath = msg.your_path || [];
+        state.canGoBack = false;
         state.players = msg.players || [];
         renderGameView(msg.article);
         showToast("Race started! Go!", "success");
         break;
 
       case "move_accepted":
+        state.canGoBack = Boolean(msg.can_go_back);
         setMovePending(false);
         state.yourPath.push(msg.step);
         $("race-clicks").textContent = String(msg.clicks);
@@ -1769,6 +1789,20 @@
 
   $("btn-dismiss-disqualified").addEventListener("click", () => {
     $("disqualified-overlay").classList.add("hidden");
+  });
+
+  $("btn-back-article").addEventListener("click", () => {
+    if (
+      state.roomState !== "RUNNING" ||
+      !state.canGoBack ||
+      state.movePending ||
+      state.articleLocked ||
+      state.disqualified
+    ) {
+      return;
+    }
+    setMovePending(true, "previous article");
+    sendWs({ type: "back" });
   });
 
   document.addEventListener("visibilitychange", () => {

@@ -463,5 +463,126 @@ def test_websocket_reconnect_auth_failures(monkeypatch) -> None:
                 assert re_notice["username"] == "bob"
 
 
+def test_websocket_back_move_and_reconnect() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = MockWikiClient()
+    wiki.add_article("Alpha", ["Beta", "Gamma"])
+    wiki.add_article("Beta", ["Delta", "Gamma", "Alpha"])
+    wiki.add_article("Delta", [])
+    wiki.add_article("Gamma", ["Alpha"])
+    app = create_app(room_manager=rm, wiki_client=wiki)
+    client = TestClient(app)
+
+    with client:
+        code = client.post("/api/rooms").json()["code"]
+        with client.websocket_connect(f"/ws/{code}?username=alice") as ws_alice:
+            rs_alice = ws_alice.receive_json()
+            alice_token = rs_alice["reconnect_token"]
+            assert rs_alice["can_go_back"] is False
+
+            with client.websocket_connect(f"/ws/{code}?username=bob") as ws_bob:
+                assert ws_bob.receive_json()["type"] == "room_state"
+                assert ws_alice.receive_json()["type"] == "player_joined"
+
+                ws_alice.send_json({"type": "update_config", "slot": "start", "mode": "manual", "title": "Alpha"})
+                assert ws_alice.receive_json()["type"] == "config_updated"
+                assert ws_bob.receive_json()["type"] == "config_updated"
+                ws_alice.send_json({"type": "update_config", "slot": "end", "mode": "manual", "title": "Gamma"})
+                assert ws_alice.receive_json()["type"] == "config_updated"
+                assert ws_bob.receive_json()["type"] == "config_updated"
+
+                ws_alice.send_json({"type": "start_game"})
+                assert ws_alice.receive_json()["type"] == "countdown_started"
+                assert ws_bob.receive_json()["type"] == "countdown_started"
+                assert ws_alice.receive_json()["type"] == "game_started"
+                assert ws_bob.receive_json()["type"] == "game_started"
+
+                # Back at start is rejected
+                ws_alice.send_json({"type": "back"})
+                err_start = ws_alice.receive_json()
+                assert err_start["type"] == "error"
+                assert err_start["code"] == "invalid_move"
+
+                # Alpha -> Beta -> Delta (Dead-end)
+                ws_alice.send_json({"type": "move", "title": "Beta"})
+                ma1 = ws_alice.receive_json()
+                assert ma1["type"] == "move_accepted"
+                assert ma1["can_go_back"] is True
+                assert ws_alice.receive_json()["type"] == "player_progress"
+                assert ws_bob.receive_json()["type"] == "player_progress"
+
+                ws_alice.send_json({"type": "move", "title": "Delta"})
+                ma2 = ws_alice.receive_json()
+                assert ma2["type"] == "move_accepted"
+                assert ma2["clicks"] == 2
+                assert ma2["can_go_back"] is True
+                assert ws_alice.receive_json()["type"] == "player_progress"
+                assert ws_bob.receive_json()["type"] == "player_progress"
+
+                # Back from Delta -> Beta counts 1 click and restores Beta article/links
+                ws_alice.send_json({"type": "back"})
+                mb1 = ws_alice.receive_json()
+                assert mb1["type"] == "move_accepted"
+                assert mb1["step"]["title"] == "Beta"
+                assert mb1["article"]["title"] == "Beta"
+                assert mb1["clicks"] == 3
+                assert mb1["can_go_back"] is True
+                prog_a = ws_alice.receive_json()
+                prog_b = ws_bob.receive_json()
+                assert prog_a["type"] == "player_progress"
+                assert prog_a["clicks"] == 3
+                assert prog_b["clicks"] == 3
+
+                # Disconnect and reconnect Alice: current_article is Beta and can_go_back is True
+                ws_alice.close()
+                left = ws_bob.receive_json()
+                assert left["type"] == "player_left"
+                assert left["username"] == "alice"
+
+                with client.websocket_connect(f"/ws/{code}?username=alice") as ws_alice_re:
+                    ws_alice_re.send_json({"type": "auth", "token": alice_token})
+                    re_state = ws_alice_re.receive_json()
+                    assert re_state["type"] == "room_state"
+                    assert re_state["current_article"]["title"] == "Beta"
+                    assert re_state["can_go_back"] is True
+                    assert ws_bob.receive_json()["type"] == "player_reconnected"
+
+                    # Back from Beta -> Alpha sets can_go_back=False
+                    ws_alice_re.send_json({"type": "back"})
+                    mb2 = ws_alice_re.receive_json()
+                    assert mb2["type"] == "move_accepted"
+                    assert mb2["article"]["title"] == "Alpha"
+                    assert mb2["clicks"] == 4
+                    assert mb2["can_go_back"] is False
+                    assert ws_alice_re.receive_json()["type"] == "player_progress"
+                    assert ws_bob.receive_json()["type"] == "player_progress"
+
+                    # Win from Alpha -> Gamma: full route includes back steps
+                    ws_alice_re.send_json({"type": "move", "title": "Gamma"})
+                    assert ws_alice_re.receive_json()["type"] == "move_accepted"
+                    assert ws_alice_re.receive_json()["type"] == "player_progress"
+                    assert ws_bob.receive_json()["type"] == "player_progress"
+                    go = ws_alice_re.receive_json()
+                    assert go["type"] == "game_over"
+                    alice_res = next(r for r in go["results"] if r["username"] == "alice")
+                    assert alice_res["clicks"] == 5
+                    assert [s["title"] for s in alice_res["path"]] == [
+                        "Alpha",
+                        "Beta",
+                        "Delta",
+                        "Beta",
+                        "Alpha",
+                        "Gamma",
+                    ]
+
+                    # Back rejected after race finishes
+                    ws_alice_re.send_json({"type": "back"})
+                    err_fin = ws_alice_re.receive_json()
+                    assert err_fin["type"] == "error"
+                    assert err_fin["code"] == "wrong_state"
+
+
+
 
 

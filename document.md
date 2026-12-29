@@ -100,8 +100,8 @@ When the target article (`slot="end"`) is chosen or re-rolled, `RoomManager.upda
 - Displayed in `#lobby-target-summary` while waiting in the lobby, and accessible during a race via the `?` button (`#btn-target-info`) next to the target title, opening `#target-info-overlay`.
 
 ### 4.3 Authoritative Anti-Cheat & Sanitization (`app/wiki.py`)
-- **Strict Link Verification**: The client only submits `{"type": "move", "title": "..."}`. The server checks `room.state == RUNNING`, ensures the player is active, not `quit`, not `disqualified`, and not `finished`, verifies the target does not use any prefix in `NON_MAIN_NAMESPACES` (`File`, `Category`, `Special`, `Help`, `Wikipedia`, `Template`, `Portal`, `Talk`, etc.), and confirms the normalized title exists in `current_links` — the `frozenset[str]` extracted exclusively from surviving `a[data-wiki-title]` elements produced by `sanitize_article_document`.
-- **Single-Winner Concurrency Guarantee**: `process_move` validates state under `room.lock`, performs network/HTML work outside the lock, and re-acquires `room.lock` to verify `room.state == RUNNING` and commit the path step / winner atomically. Simultaneous winning moves yield exactly one winner.
+- **Strict Link Verification & Back Move**: For forward clicks (`{"type": "move", "title": "..."}`), the server checks `room.state == RUNNING`, ensures the player is active, not `quit`, not `disqualified`, and not `finished`, verifies the target does not use any prefix in `NON_MAIN_NAMESPACES` (`File`, `Category`, `Special`, `Help`, `Wikipedia`, `Template`, `Portal`, `Talk`, etc.), and confirms the normalized title exists in `current_links` — the `frozenset[str]` extracted exclusively from surviving `a[data-wiki-title]` elements produced by `sanitize_article_document`. Each player maintains a separate `nav_stack` (`list[str]`) alongside chronological `path` history: sending `{"type": "back"}` (via `#btn-back-article`) pops `nav_stack`, restores the previous article and its outgoing link set, increments `clicks` by `1`, and appends the revisited article to `path` so end-of-race results preserve the full route.
+- **Single-Winner Concurrency Guarantee**: `process_move` and `process_back` validate state under `room.lock`, perform network/HTML work outside the lock, and re-acquire `room.lock` to verify `room.state == RUNNING` and active-page/stack consistency before committing atomically. Simultaneous winning moves yield exactly one winner.
 - **HTML Sanitization (`lxml`)**:
   - Drops dangerous tags (`DECOMPOSE_TAGS`: `script`, `iframe`, `form`, `svg`, `audio`, `video`, etc.) and edit markers (`mw-editsection`, `mw-empty-elt`).
   - Unwraps unknown tags while keeping text; filters attributes against `GLOBAL_ALLOWED_ATTRS` and `TAG_ALLOWED_ATTRS`.
@@ -153,6 +153,7 @@ Connect at: `ws(s)://<host>/ws/{room_code}?username={username}`
 - `{"type": "set_tab_rule", "enabled": bool}` — Host toggle for tab-switch disqualification (`LOBBY` only).
 - `{"type": "start_game"}` — Host initiates `3.0s` countdown.
 - `{"type": "move", "title": "..."}` — Validated link click (`min_length=1, max_length=300`).
+- `{"type": "back"}` — Step back one page on the player's `nav_stack` (restores previous page's valid links, counts `+1` click, preserves full route in `path`).
 - `{"type": "prefetch", "title": "..."}` — Silent hover/touch warm-cache hint.
 - `{"type": "tab_switched"}` — Client notification on `visibilitychange` (`hidden`) while tab rule is enabled.
 - `{"type": "leave_room"}` — Permanently leave room and close socket (`1000`).
@@ -160,13 +161,13 @@ Connect at: `ws(s)://<host>/ws/{room_code}?username={username}`
 
 #### Server -> Client
 - `ping`: `{"type": "ping"}`
-- `room_state`: Snapshot sent on join/reconnect/play_again (`code`, `state`, `host`, `you`, `reconnect_token` on initial join only, `start`, `end`, `disqualify_on_tab_switch`, `started_at`, `countdown_start_at`, `server_now`, `players`, `your_path`, `current_article`, `results`). Hides `your_path` (`[]`) and `current_article` (`None`) during `LOBBY` and `COUNTDOWN`.
+- `room_state`: Snapshot sent on join/reconnect/play_again (`code`, `state`, `host`, `you`, `reconnect_token` on initial join only, `start`, `end`, `disqualify_on_tab_switch`, `started_at`, `countdown_start_at`, `server_now`, `players`, `your_path`, `can_go_back`, `current_article`, `results`). Hides `your_path` (`[]`) and `current_article` (`None`) during `LOBBY` and `COUNTDOWN`.
 - `config_updated`: `{"type": "config_updated", "start": ..., "end": ..., "disqualify_on_tab_switch": bool}`
 - `player_joined` / `player_reconnected` / `player_left`: Includes `username`, `host`, `players`, `permanent`, and optional `reason` (`"quit"` | `"timeout"`).
 - `countdown_started`: `{"type": "countdown_started", "start_at": float, "server_now": float}`
 - `game_started`: Includes `started_at`, `start_title`, `end_title`, `end_summary`, `disqualify_on_tab_switch`, `article`, `your_path`, `players`.
 - `player_disqualified`: `{"type": "player_disqualified", "username": str, "players": [...]}`
-- `move_accepted`: Sent only to the moving player (`step`, `clicks`, `article`).
+- `move_accepted`: Sent only to the moving player (`step`, `clicks`, `can_go_back`, `article`) for both `move` and `back`.
 - `player_progress`: Broadcast to room (`username`, `clicks`, `players`) without leaking path/current article.
 - `game_over`: `{"type": "game_over", "reason": "winner" | "abandoned", "winner": str | null, "elapsed_ms": int | null, "end_title": str | null, "results": [...]}`
 - `error`: `{"type": "error", "code": ErrorCode, "message": str}`. `ErrorCode` values: `room_not_found`, `room_full`, `duplicate_username`, `invalid_username`, `game_in_progress`, `not_host`, `wrong_state`, `invalid_config`, `invalid_namespace`, `invalid_move`, `wiki_error`, `invalid_message`, `auth_required`, `invalid_token`.

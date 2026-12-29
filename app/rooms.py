@@ -292,6 +292,7 @@ class RoomManager:
             server_now=self._now(),
             players=self.public_players(room),
             your_path=your_path,
+            can_go_back=(room.state == RoomState.RUNNING and len(player.nav_stack) > 1),
             current_article=article_payload,
             results=results,
         )
@@ -682,6 +683,7 @@ class RoomManager:
                         timestamp=now,
                     )
                 ]
+                player.nav_stack = [start_article.canonical_title]
                 player.clicks = 0
                 player.finished = False
                 player.disqualified = False
@@ -778,9 +780,9 @@ class RoomManager:
                 )
             if player.finished:
                 raise RoomError(ErrorCode.WRONG_STATE, "You have already finished.")
-            if not player.path:
+            if not player.nav_stack and not player.path:
                 raise RoomError(ErrorCode.WRONG_STATE, "Player has no starting article.")
-            current_title = player.path[-1].title
+            current_title = player.nav_stack[-1] if player.nav_stack else player.path[-1].title
 
         try:
             current_links = await wiki.get_article_links(current_title)
@@ -799,7 +801,10 @@ class RoomManager:
                 or player.finished
             ):
                 raise RoomError(ErrorCode.WRONG_STATE, "Move is no longer valid.")
-            if not player.path or player.path[-1].title != current_title:
+            active_title = player.nav_stack[-1] if player.nav_stack else (
+                player.path[-1].title if player.path else ""
+            )
+            if active_title != current_title:
                 raise RoomError(ErrorCode.WRONG_STATE, "Your current article changed.")
             if target_title not in current_links:
                 raise RoomError(
@@ -826,7 +831,10 @@ class RoomManager:
                 or player.finished
             ):
                 raise RoomError(ErrorCode.WRONG_STATE, "Move is no longer valid.")
-            if not player.path or player.path[-1].title != current_title:
+            active_title = player.nav_stack[-1] if player.nav_stack else (
+                player.path[-1].title if player.path else ""
+            )
+            if active_title != current_title:
                 raise RoomError(ErrorCode.WRONG_STATE, "Your current article changed.")
 
             started_at = room.started_at if room.started_at is not None else move_ts
@@ -837,6 +845,9 @@ class RoomManager:
                 timestamp=move_ts,
             )
             player.path.append(step)
+            if not player.nav_stack and current_title:
+                player.nav_stack.append(current_title)
+            player.nav_stack.append(next_article.canonical_title)
             player.clicks += 1
 
             won = bool(room.end and next_article.canonical_title == room.end.title)
@@ -853,6 +864,86 @@ class RoomManager:
                 step=step,
                 article=next_article,
                 won=won,
+                article_timing=article_timing,
+            )
+
+    async def process_back(
+        self,
+        code: str,
+        username: str,
+        wiki: WikiClient,
+        received_at: float | None = None,
+    ) -> MoveOutcome:
+        """Step back to the previous page on the player's navigation stack."""
+        move_ts = received_at if received_at is not None else self._now()
+        room = self.get_room(code)
+        if room is None:
+            raise RoomError(ErrorCode.ROOM_NOT_FOUND, f"Room '{code}' not found.")
+
+        async with room.lock:
+            if room.state != RoomState.RUNNING:
+                raise RoomError(
+                    ErrorCode.WRONG_STATE,
+                    "Moves are only allowed while a race is running.",
+                )
+            player = room.players.get(username)
+            if player is None or player.permanently_removed or player.quit:
+                raise RoomError(ErrorCode.WRONG_STATE, "Player is not active in this race.")
+            if player.disqualified:
+                raise RoomError(
+                    ErrorCode.WRONG_STATE,
+                    "You were disqualified for switching tabs.",
+                )
+            if player.finished:
+                raise RoomError(ErrorCode.WRONG_STATE, "You have already finished.")
+            if len(player.nav_stack) < 2:
+                raise RoomError(
+                    ErrorCode.INVALID_MOVE,
+                    "Cannot go back from the starting article.",
+                )
+            stack_len = len(player.nav_stack)
+            current_title = player.nav_stack[-1]
+            prev_title = player.nav_stack[-2]
+
+        try:
+            prev_article, article_timing = await wiki.get_article_with_timing(prev_title)
+        except WikiInvalidNamespaceError as exc:
+            raise RoomError(ErrorCode.INVALID_NAMESPACE, str(exc)) from exc
+        except WikiError as exc:
+            raise RoomError(ErrorCode.WIKI_ERROR, str(exc)) from exc
+
+        async with room.lock:
+            if room.state != RoomState.RUNNING:
+                raise RoomError(ErrorCode.WRONG_STATE, "The race has already finished.")
+            player = room.players.get(username)
+            if (
+                player is None
+                or player.permanently_removed
+                or player.quit
+                or player.disqualified
+                or player.finished
+            ):
+                raise RoomError(ErrorCode.WRONG_STATE, "Move is no longer valid.")
+            if len(player.nav_stack) != stack_len or player.nav_stack[-1] != current_title:
+                raise RoomError(ErrorCode.WRONG_STATE, "Your current article changed.")
+
+            player.nav_stack.pop()
+            started_at = room.started_at if room.started_at is not None else move_ts
+            elapsed_ms = max(0, int(round((move_ts - started_at) * 1000)))
+            step = PathStep(
+                title=prev_article.canonical_title,
+                elapsed_ms=elapsed_ms,
+                timestamp=move_ts,
+            )
+            player.path.append(step)
+            player.clicks += 1
+
+            return MoveOutcome(
+                room=room,
+                player=player,
+                step=step,
+                article=prev_article,
+                won=False,
                 article_timing=article_timing,
             )
 
@@ -875,6 +966,7 @@ class RoomManager:
             }
             for player in room.players.values():
                 player.path = []
+                player.nav_stack = []
                 player.clicks = 0
                 player.finished = False
                 player.disqualified = False
@@ -918,7 +1010,7 @@ class RoomManager:
                 or player.quit
                 or player.disqualified
                 or player.finished
-                or not player.path
+                or (not player.nav_stack and not player.path)
             ):
                 return None
             if player.in_flight_prefetches >= 3:
@@ -927,7 +1019,7 @@ class RoomManager:
                 room.prefetch_timestamps.popleft()
             if len(room.prefetch_timestamps) >= 10:
                 return None
-            current_title = player.path[-1].title
+            current_title = player.nav_stack[-1] if player.nav_stack else player.path[-1].title
 
         try:
             current_links = await wiki.get_article_links(current_title)
@@ -939,6 +1031,11 @@ class RoomManager:
             if room.state != RoomState.RUNNING:
                 return None
             player = room.players.get(username)
+            active_title = (
+                player.nav_stack[-1]
+                if player and player.nav_stack
+                else (player.path[-1].title if player and player.path else "")
+            )
             if (
                 player is None
                 or not player.connected
@@ -946,8 +1043,7 @@ class RoomManager:
                 or player.quit
                 or player.disqualified
                 or player.finished
-                or not player.path
-                or player.path[-1].title != current_title
+                or active_title != current_title
             ):
                 return None
             if target not in current_links:

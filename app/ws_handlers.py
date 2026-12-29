@@ -20,6 +20,7 @@ from app.models import (
     ArticleSlot,
     ArticleSummary,
     AuthMessage,
+    BackMessage,
     ClientMessage,
     ConfigUpdatedMessage,
     CountdownStartedMessage,
@@ -44,7 +45,7 @@ from app.models import (
     TabSwitchedMessage,
     UpdateConfigMessage,
 )
-from app.rooms import RoomError, RoomManager
+from app.rooms import MoveOutcome, RoomError, RoomManager
 from app.wiki import CachedArticle, WikiClient, WikiError
 
 HEARTBEAT_INTERVAL_SECONDS = 25.0
@@ -405,73 +406,31 @@ async def _handle_client_message(
             )
             return False
 
-        if isinstance(msg, MoveMessage):
+        if isinstance(msg, (MoveMessage, BackMessage)):
             t_move_start = time.perf_counter()
-            outcome = await room_manager.process_move(
-                code=room_code,
-                username=username,
-                clicked_title=msg.title,
-                wiki=wiki,
-                received_at=received_at,
-            )
-            accepted_msg = MoveAcceptedMessage(
-                step=PathStepPayload(
-                    title=outcome.step.title,
-                    elapsed_ms=outcome.step.elapsed_ms,
-                    timestamp=outcome.step.timestamp,
-                ),
-                clicks=outcome.player.clicks,
-                article=ArticlePayload(
-                    title=outcome.article.canonical_title,
-                    html=outcome.article.html,
-                    stylesheets=_resolve_stylesheets(
-                        websocket.app.state, outcome.article.stylesheets
-                    ),
-                ),
-            )
-            t_ser_start = time.perf_counter()
-            serialized_payload = accepted_msg.model_dump_json()
-            json_serialize_ms = (time.perf_counter() - t_ser_start) * 1000.0
-
-            t_send_start = time.perf_counter()
-            if (
-                websocket.client_state == WebSocketState.CONNECTED
-                and websocket.application_state == WebSocketState.CONNECTED
-            ):
-                with contextlib.suppress(Exception):
-                    await websocket.send_text(serialized_payload)
-            ws_send_ms = (time.perf_counter() - t_send_start) * 1000.0
-            total_ms = (time.perf_counter() - t_move_start) * 1000.0
-
-            at = outcome.article_timing
-            move_timing = MoveTiming(
-                wiki_fetch_ms=at.wiki_fetch_ms if at else 0.0,
-                parse_sanitize_ms=at.parse_sanitize_ms if at else 0.0,
-                link_extract_ms=at.link_extract_ms if at else 0.0,
-                toc_extract_ms=at.toc_extract_ms if at else 0.0,
-                json_serialize_ms=json_serialize_ms,
-                ws_send_ms=ws_send_ms,
-                total_ms=total_ms,
-                cache_hit=at.cache_hit if at else False,
-            )
-            LOGGER.info(move_timing.format_log(outcome.room.code, username, outcome.step.title))
-            if hasattr(websocket.app.state, "last_move_timings"):
-                websocket.app.state.last_move_timings.append(move_timing)
-
-            players_payload = room_manager.public_players(outcome.room)
-            await hub.broadcast(
-                outcome.room.code,
-                PlayerProgressMessage(
+            if isinstance(msg, MoveMessage):
+                outcome = await room_manager.process_move(
+                    code=room_code,
                     username=username,
-                    clicks=outcome.player.clicks,
-                    players=players_payload,
-                ),
-            )
-            if outcome.won:
-                await hub.broadcast(
-                    outcome.room.code,
-                    room_manager.build_game_over_message(outcome.room),
+                    clicked_title=msg.title,
+                    wiki=wiki,
+                    received_at=received_at,
                 )
+            else:
+                outcome = await room_manager.process_back(
+                    code=room_code,
+                    username=username,
+                    wiki=wiki,
+                    received_at=received_at,
+                )
+            await _send_move_outcome(
+                websocket=websocket,
+                hub=hub,
+                room_manager=room_manager,
+                outcome=outcome,
+                username=username,
+                t_move_start=t_move_start,
+            )
             return False
 
         if isinstance(msg, PlayAgainMessage):
@@ -488,6 +447,76 @@ async def _handle_client_message(
             ErrorMessage(code=exc.code, message=exc.message),
         )
     return False
+
+
+async def _send_move_outcome(
+    websocket: WebSocket,
+    hub: ConnectionHub,
+    room_manager: RoomManager,
+    outcome: MoveOutcome,
+    username: str,
+    t_move_start: float,
+) -> None:
+    """Serialize and send move_accepted, record MoveTiming, and broadcast progress."""
+    accepted_msg = MoveAcceptedMessage(
+        step=PathStepPayload(
+            title=outcome.step.title,
+            elapsed_ms=outcome.step.elapsed_ms,
+            timestamp=outcome.step.timestamp,
+        ),
+        clicks=outcome.player.clicks,
+        can_go_back=len(outcome.player.nav_stack) > 1,
+        article=ArticlePayload(
+            title=outcome.article.canonical_title,
+            html=outcome.article.html,
+            stylesheets=_resolve_stylesheets(
+                websocket.app.state, outcome.article.stylesheets
+            ),
+        ),
+    )
+    t_ser_start = time.perf_counter()
+    serialized_payload = accepted_msg.model_dump_json()
+    json_serialize_ms = (time.perf_counter() - t_ser_start) * 1000.0
+
+    t_send_start = time.perf_counter()
+    if (
+        websocket.client_state == WebSocketState.CONNECTED
+        and websocket.application_state == WebSocketState.CONNECTED
+    ):
+        with contextlib.suppress(Exception):
+            await websocket.send_text(serialized_payload)
+    ws_send_ms = (time.perf_counter() - t_send_start) * 1000.0
+    total_ms = (time.perf_counter() - t_move_start) * 1000.0
+
+    at = outcome.article_timing
+    move_timing = MoveTiming(
+        wiki_fetch_ms=at.wiki_fetch_ms if at else 0.0,
+        parse_sanitize_ms=at.parse_sanitize_ms if at else 0.0,
+        link_extract_ms=at.link_extract_ms if at else 0.0,
+        toc_extract_ms=at.toc_extract_ms if at else 0.0,
+        json_serialize_ms=json_serialize_ms,
+        ws_send_ms=ws_send_ms,
+        total_ms=total_ms,
+        cache_hit=at.cache_hit if at else False,
+    )
+    LOGGER.info(move_timing.format_log(outcome.room.code, username, outcome.step.title))
+    if hasattr(websocket.app.state, "last_move_timings"):
+        websocket.app.state.last_move_timings.append(move_timing)
+
+    players_payload = room_manager.public_players(outcome.room)
+    await hub.broadcast(
+        outcome.room.code,
+        PlayerProgressMessage(
+            username=username,
+            clicks=outcome.player.clicks,
+            players=players_payload,
+        ),
+    )
+    if outcome.won:
+        await hub.broadcast(
+            outcome.room.code,
+            room_manager.build_game_over_message(outcome.room),
+        )
 
 
 async def _await_reconnect_token(
@@ -593,9 +622,10 @@ async def websocket_endpoint(
     hub.register(room.code, player.username, websocket)
 
     current_article: CachedArticle | None = None
-    if room.state == RoomState.RUNNING and player.path:
+    if room.state == RoomState.RUNNING and (player.nav_stack or player.path):
+        active_title = player.nav_stack[-1] if player.nav_stack else player.path[-1].title
         try:
-            current_article = await wiki.get_article(player.path[-1].title)
+            current_article = await wiki.get_article(active_title)
         except WikiError as exc:
             await hub.send_model(
                 websocket,

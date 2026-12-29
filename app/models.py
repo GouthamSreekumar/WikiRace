@@ -87,6 +87,7 @@ class Player:
 
     username: str
     path: list[PathStep] = field(default_factory=list)
+    nav_stack: list[str] = field(default_factory=list)
     clicks: int = 0
     finished: bool = False
     connected: bool = True
@@ -254,6 +255,12 @@ class MoveMessage(BaseModel):
     title: str = Field(min_length=1, max_length=300)
 
 
+class BackMessage(BaseModel):
+    """Player message requesting to step back to the previous article."""
+
+    type: Literal["back"]
+
+
 class PlayAgainMessage(BaseModel):
     """Host message to return all players to the lobby."""
 
@@ -294,6 +301,7 @@ ClientMessage = Annotated[
         RerollArticleMessage,
         StartGameMessage,
         MoveMessage,
+        BackMessage,
         PlayAgainMessage,
         LeaveRoomMessage,
         PrefetchMessage,
@@ -332,6 +340,7 @@ class RoomStateMessage(BaseModel):
     server_now: float
     players: list[PlayerPublicPayload]
     your_path: list[PathStepPayload]
+    can_go_back: bool = False
     current_article: ArticlePayload | None
     results: GameOverPayload | None = None
 
@@ -387,11 +396,12 @@ class PlayerDisqualifiedMessage(BaseModel):
 
 
 class MoveAcceptedMessage(BaseModel):
-    """Sent only to the player whose move succeeded."""
+    """Sent only to the player whose move or back navigation succeeded."""
 
     type: Literal["move_accepted"] = "move_accepted"
     step: PathStepPayload
     clicks: int
+    can_go_back: bool = False
     article: ArticlePayload
 
 

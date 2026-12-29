@@ -501,4 +501,109 @@ async def test_tab_switch_disqualification_and_reset() -> None:
     assert room.players["bob"].disqualified is False
 
 
+@pytest.mark.anyio
+async def test_back_move_stack_clicks_and_errors() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = MockWikiClient()
+    wiki.add_article("StartPage", ["MiddlePage", "TargetPage"])
+    wiki.add_article("MiddlePage", ["DeadEnd", "TargetPage"])
+    wiki.add_article("DeadEnd", [])
+    wiki.add_article("TargetPage", ["StartPage"])
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.join_or_reconnect(room.code, "bob")
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+
+    # Wrong state: LOBBY and COUNTDOWN reject back moves
+    with pytest.raises(RoomError) as exc_lobby:
+        await rm.process_back(room.code, "alice", wiki)
+    assert exc_lobby.value.code == ErrorCode.WRONG_STATE
+
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    with pytest.raises(RoomError) as exc_cd:
+        await rm.process_back(room.code, "alice", wiki)
+    assert exc_cd.value.code == ErrorCode.WRONG_STATE
+
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+
+    # At starting page: cannot go back
+    with pytest.raises(RoomError) as exc_root:
+        await rm.process_back(room.code, "alice", wiki)
+    assert exc_root.value.code == ErrorCode.INVALID_MOVE
+
+    # Forward StartPage -> MiddlePage -> DeadEnd (DeadEnd has no links back)
+    clock.advance(1.0)
+    await rm.process_move(room.code, "alice", "MiddlePage", wiki, received_at=clock.now)
+    clock.advance(1.0)
+    await rm.process_move(room.code, "alice", "DeadEnd", wiki, received_at=clock.now)
+    alice = room.players["alice"]
+    assert alice.nav_stack == ["StartPage", "MiddlePage", "DeadEnd"]
+    assert alice.clicks == 2
+
+    # Back from DeadEnd -> MiddlePage restores MiddlePage links and counts 1 click
+    clock.advance(1.0)
+    back1 = await rm.process_back(room.code, "alice", wiki, received_at=clock.now)
+    assert back1.article.canonical_title == "MiddlePage"
+    assert back1.won is False
+    assert alice.clicks == 3
+    assert alice.nav_stack == ["StartPage", "MiddlePage"]
+    assert await rm.authorize_prefetch(room.code, "alice", "TargetPage", wiki) == "TargetPage"
+
+    # Concurrent back + forward race on same player: one wins, one sees WRONG_STATE
+    slow_wiki = MockWikiClient(move_delay=0.05)
+    for title in ("StartPage", "MiddlePage", "DeadEnd", "TargetPage"):
+        art = wiki.articles[title]
+        slow_wiki.add_article(title, list(art.links))
+    res_pair = await asyncio.gather(
+        rm.process_back(room.code, "alice", slow_wiki),
+        rm.process_move(room.code, "alice", "DeadEnd", slow_wiki),
+        return_exceptions=True,
+    )
+    errors = [r for r in res_pair if isinstance(r, RoomError)]
+    successes = [r for r in res_pair if not isinstance(r, RoomError)]
+    assert len(successes) == 1
+    assert len(errors) == 1
+    assert errors[0].code == ErrorCode.WRONG_STATE
+
+    # Reset cleanly to StartPage if concurrent move went to DeadEnd -> walk back to StartPage
+    if alice.nav_stack == ["StartPage", "MiddlePage", "DeadEnd"]:
+        await rm.process_back(room.code, "alice", wiki, received_at=clock.now)
+        await rm.process_back(room.code, "alice", wiki, received_at=clock.now)
+    assert alice.nav_stack == ["StartPage"]
+    clicks_at_start = alice.clicks
+
+    # Cannot go back past StartPage
+    with pytest.raises(RoomError) as exc_start:
+        await rm.process_back(room.code, "alice", wiki)
+    assert exc_start.value.code == ErrorCode.INVALID_MOVE
+    assert alice.clicks == clicks_at_start
+
+    # Disqualified player cannot go back
+    room.disqualify_on_tab_switch = True
+    await rm.disqualify_player(room.code, "bob")
+    with pytest.raises(RoomError) as exc_dq:
+        await rm.process_back(room.code, "bob", wiki)
+    assert exc_dq.value.code == ErrorCode.WRONG_STATE
+
+    # Alice reaches TargetPage -> full route in results preserves backtracked steps
+    clock.advance(1.0)
+    win = await rm.process_move(room.code, "alice", "TargetPage", wiki, received_at=clock.now)
+    assert win.won is True
+    results = {r.username: r for r in rm.build_results(room)}
+    route = [s.title for s in results["alice"].path]
+    assert route[0] == "StartPage"
+    assert route[-1] == "TargetPage"
+    assert len(route) == alice.clicks + 1
+
+    # Finished race rejects back
+    with pytest.raises(RoomError) as exc_fin:
+        await rm.process_back(room.code, "alice", wiki)
+    assert exc_fin.value.code == ErrorCode.WRONG_STATE
+
+
+
 
