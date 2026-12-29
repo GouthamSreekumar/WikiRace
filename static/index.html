@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WikiRace — Multiplayer Wikipedia Speedrun</title>
+  <link rel="preconnect" href="https://upload.wikimedia.org" crossorigin />
+  <link rel="preconnect" href="https://thumb.wikimedia.org" crossorigin />
+  <link rel="preconnect" href="https://en.wikipedia.org" crossorigin />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+
+<body>
+  <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- LANDING VIEW -->
+  <main id="view-landing" class="view active">
+    <div class="landing-card card">
+      <div class="brand">
+        <span class="brand-badge">W</span>
+        <div>
+          <h1>WikiRace</h1>
+          <p class="subtitle">Real-time multiplayer Wikipedia speedrun with friends</p>
+        </div>
+      </div>
+
+      <div id="server-wake-banner" class="wake-banner hidden">
+        Waking up the server…
+      </div>
+
+      <div class="form-group">
+        <label for="input-username">Your Username</label>
+        <input id="input-username" type="text" maxlength="24" autocomplete="nickname" placeholder="e.g. AdaLovelace" />
+      </div>
+
+      <div class="landing-actions">
+        <button id="btn-create-room" class="btn btn-primary" type="button">
+          Create New Room
+        </button>
+
+        <div class="divider"><span>or join an existing room</span></div>
+
+        <form id="form-join-room" class="join-row">
+          <input id="input-room-code" type="text" maxlength="6" autocomplete="off" spellcheck="false"
+            placeholder="6-CHAR CODE" />
+          <button id="btn-join-room" class="btn btn-secondary" type="submit">
+            Join Room
+          </button>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <!-- LOBBY VIEW -->
+  <main id="view-lobby" class="view">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-mini">W</span>
+        <span class="topbar-title">WikiRace Lobby</span>
+        <span id="lobby-connection-pill" class="conn-pill conn-ok">Connected</span>
+      </div>
+      <div class="topbar-right">
+        <div class="room-code-box">
+          <span class="label-muted">Room</span>
+          <strong id="lobby-room-code">------</strong>
+          <button id="btn-copy-invite" class="btn btn-ghost btn-sm" type="button">
+            Copy Link
+          </button>
+        </div>
+        <button id="btn-leave-room" class="btn btn-ghost btn-sm" type="button">
+          Leave Room
+        </button>
+      </div>
+    </header>
+
+    <div class="lobby-grid">
+      <!-- Players card -->
+      <section class="card">
+        <div class="card-header">
+          <h2>Players (<span id="lobby-player-count">0</span>/8)</h2>
+        </div>
+        <ul id="lobby-players-list" class="player-list"></ul>
+      </section>
+
+      <!-- Config card -->
+      <section class="card">
+        <div class="card-header">
+          <h2>Race Setup</h2>
+          <span id="lobby-role-badge" class="badge"></span>
+        </div>
+
+        <!-- Read-only view for non-hosts -->
+        <div id="lobby-readonly-config" class="readonly-config hidden">
+          <div class="summary-slot">
+            <span class="label-muted">Start Article</span>
+            <strong id="ro-start-title">Waiting for host…</strong>
+          </div>
+          <div class="summary-slot">
+            <span class="label-muted">Target Article</span>
+            <strong id="ro-end-title">Waiting for host…</strong>
+          </div>
+          <div class="summary-slot">
+            <span class="label-muted">Tab Rule</span>
+            <strong id="ro-tab-rule">Allowed</strong>
+          </div>
+          <p class="hint-text">Only the host can configure articles and start the race.</p>
+        </div>
+
+        <!-- Host config panel -->
+        <div id="lobby-host-config" class="host-config hidden">
+          <!-- Start article -->
+          <div class="config-slot" data-slot="start">
+            <div class="slot-header">
+              <h3>Start Article</h3>
+              <div class="segmented" role="group" aria-label="Start article mode">
+                <button type="button" class="seg-btn active" data-slot="start" data-mode="manual">Pick manually</button>
+                <button type="button" class="seg-btn" data-slot="start" data-mode="random">Random</button>
+              </div>
+            </div>
+
+            <div class="manual-picker" id="manual-picker-start">
+              <div class="search-wrap">
+                <input id="search-start" type="search" placeholder="Search Wikipedia article…" autocomplete="off" />
+                <ul id="suggestions-start" class="suggestions hidden"></ul>
+              </div>
+            </div>
+
+            <div class="random-picker hidden" id="random-picker-start">
+              <button id="btn-reroll-start" class="btn btn-secondary btn-sm" type="button">
+                Re-roll Random Start
+              </button>
+            </div>
+
+            <div class="selected-pill">
+              Selected: <strong id="selected-start-title">None</strong>
+            </div>
+          </div>
+
+          <!-- End article -->
+          <div class="config-slot" data-slot="end">
+            <div class="slot-header">
+              <h3>Target Article</h3>
+              <div class="segmented" role="group" aria-label="Target article mode">
+                <button type="button" class="seg-btn active" data-slot="end" data-mode="manual">Pick manually</button>
+                <button type="button" class="seg-btn" data-slot="end" data-mode="random">Random</button>
+              </div>
+            </div>
+
+            <div class="manual-picker" id="manual-picker-end">
+              <div class="search-wrap">
+                <input id="search-end" type="search" placeholder="Search Wikipedia target…" autocomplete="off" />
+                <ul id="suggestions-end" class="suggestions hidden"></ul>
+              </div>
+            </div>
+
+            <div class="random-picker hidden" id="random-picker-end">
+              <button id="btn-reroll-end" class="btn btn-secondary btn-sm" type="button">
+                Re-roll Random Target
+              </button>
+            </div>
+
+            <div class="selected-pill">
+              Selected: <strong id="selected-end-title">None</strong>
+            </div>
+          </div>
+
+          <div class="config-slot rule-slot">
+            <label class="checkbox-row" for="toggle-tab-disqualify">
+              <input id="toggle-tab-disqualify" type="checkbox" />
+              <span>
+                <strong>No tab switching</strong>
+                <span class="hint-text inline-hint">Disqualify players who switch away from this tab during the
+                  race.</span>
+              </span>
+            </label>
+          </div>
+
+          <button id="btn-start-game" class="btn btn-primary btn-lg" type="button" disabled>
+            Start Race
+          </button>
+        </div>
+
+        <div id="lobby-target-summary" class="target-summary-card hidden">
+          <img id="lobby-target-thumb" class="target-summary-thumb hidden" alt="" referrerpolicy="no-referrer" />
+          <div class="target-summary-body">
+            <div class="target-summary-header">
+              <span class="label-muted">About Target</span>
+              <strong id="lobby-target-name"></strong>
+            </div>
+            <div id="lobby-target-desc" class="target-summary-desc hidden"></div>
+            <p id="lobby-target-extract" class="target-summary-extract hidden"></p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- COUNTDOWN OVERLAY -->
+  <div id="countdown-overlay" class="overlay hidden" role="dialog" aria-modal="true">
+    <div class="countdown-box card">
+      <p class="label-muted">Get ready! Starting in</p>
+      <div id="countdown-number" class="countdown-number">3</div>
+      <div class="countdown-route">
+        <strong id="cd-start-title"></strong>
+        <span class="arrow">→</span>
+        <strong id="cd-end-title"></strong>
+      </div>
+      <div class="countdown-actions">
+        <button id="btn-leave-countdown" class="btn btn-ghost btn-sm" type="button">
+          Leave Room
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEAVE CONFIRMATION MODAL -->
+  <div id="leave-confirm-overlay" class="overlay overlay-top hidden" role="dialog" aria-modal="true">
+    <div class="confirm-box card">
+      <h2>Leave this race?</h2>
+      <p class="hint-text">You won't be able to rejoin this round once you leave.</p>
+      <div class="confirm-actions">
+        <button id="btn-cancel-leave" class="btn btn-secondary" type="button">Stay</button>
+        <button id="btn-confirm-leave" class="btn btn-danger" type="button">Leave Room</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TARGET INFO MODAL -->
+  <div id="target-info-overlay" class="overlay overlay-top hidden" role="dialog" aria-modal="true"
+    aria-label="Target article summary">
+    <div class="target-info-box card">
+      <div class="target-info-head">
+        <span class="label-muted">Target Summary</span>
+        <button id="btn-close-target-info" class="btn btn-ghost btn-sm" type="button">Close</button>
+      </div>
+      <div class="target-summary-card standalone">
+        <img id="target-info-thumb" class="target-summary-thumb hidden" alt="" referrerpolicy="no-referrer" />
+        <div class="target-summary-body">
+          <strong id="target-info-title" class="target-info-title"></strong>
+          <div id="target-info-desc" class="target-summary-desc hidden"></div>
+          <p id="target-info-extract" class="target-summary-extract hidden"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DISQUALIFIED OVERLAY -->
+  <div id="disqualified-overlay" class="overlay overlay-top hidden" role="dialog" aria-modal="true"
+    aria-label="Disqualified">
+    <div class="confirm-box card disqualified-box">
+      <div class="disqualified-badge">Disqualified</div>
+      <h2>FOOOOOOOOOOOOOOOOOOOOOOOOOL</h2>
+      <p class="hint-text">You switched away from the race tab while No Tab Switching was enabled, so you have been
+        disqualified from this round.</p>
+      <div class="confirm-actions">
+        <button id="btn-dismiss-disqualified" class="btn btn-primary" type="button">Okay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME VIEW -->
+  <main id="view-game" class="view view-game">
+    <header id="race-header" class="race-header">
+      <div class="race-meta">
+        <button id="btn-toc-drawer" class="btn btn-secondary btn-sm hidden" type="button">
+          Contents
+        </button>
+        <div class="meta-item">
+          <span class="label-muted">Target</span>
+          <strong id="race-target-title" class="target-highlight">—</strong>
+          <button id="btn-target-info" class="btn-info hidden" type="button" title="About target article"
+            aria-label="About target article">?</button>
+        </div>
+        <div class="meta-item">
+          <span class="label-muted">Time</span>
+          <strong id="race-timer" class="mono">00:00.0</strong>
+        </div>
+        <div class="meta-item">
+          <span class="label-muted">Clicks</span>
+          <strong id="race-clicks" class="mono">0</strong>
+        </div>
+        <div class="meta-item">
+          <span id="race-connection-pill" class="conn-pill conn-ok">Live</span>
+        </div>
+        <div id="race-tab-rule-item" class="meta-item hidden">
+          <span id="race-tab-rule-pill" class="rule-pill">No Tab Switching</span>
+        </div>
+        <button id="btn-leave-game" class="btn btn-ghost btn-sm race-leave-btn" type="button">
+          Leave Room
+        </button>
+      </div>
+      <div class="race-path-bar">
+        <span class="label-muted">Path:</span>
+        <div id="race-path-trail" class="path-trail"></div>
+      </div>
+      <div class="race-players-bar">
+        <span class="label-muted">Racers:</span>
+        <ul id="race-players-list" class="player-list horizontal"></ul>
+      </div>
+    </header>
+
+    <div id="race-layout" class="race-layout toc-hidden">
+      <aside id="toc-sidebar" class="toc-sidebar card" aria-label="Table of contents">
+        <div class="toc-heading">Contents</div>
+        <nav id="toc-nav" class="toc-nav">
+          <ul id="toc-list" class="toc-list"></ul>
+        </nav>
+      </aside>
+
+      <section id="article-pane" class="article-pane card">
+        <div id="move-loading-bar" class="loading-bar hidden">Loading article…</div>
+        <div id="disqualified-banner" class="disqualified-banner hidden" role="alert">
+          <strong>Disqualified</strong> — FOOOOOOOOOOOOOOOOL
+        </div>
+        <div class="article-header">
+          <h1 id="article-title">—</h1>
+        </div>
+        <iframe id="article-frame" class="article-frame" sandbox="allow-same-origin" scrolling="no"
+          title="Wikipedia article"></iframe>
+      </section>
+    </div>
+  </main>
+
+  <!-- MOBILE TOC DRAWER -->
+  <div id="toc-drawer-overlay" class="overlay overlay-top hidden" role="dialog" aria-modal="true"
+    aria-label="Table of contents">
+    <aside class="toc-drawer card">
+      <div class="toc-drawer-header">
+        <span class="toc-heading">Contents</span>
+        <button id="btn-close-toc-drawer" class="btn btn-ghost btn-sm" type="button">Close</button>
+      </div>
+      <nav class="toc-nav">
+        <ul id="toc-drawer-list" class="toc-list"></ul>
+      </nav>
+    </aside>
+  </div>
+
+  <!-- RESULTS VIEW -->
+  <main id="view-results" class="view">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-mini">W</span>
+        <span class="topbar-title">Race Results</span>
+        <span class="label-muted">Room <strong id="results-room-code">------</strong></span>
+      </div>
+      <div class="topbar-right">
+        <button id="btn-play-again" class="btn btn-primary hidden" type="button">
+          Play Again
+        </button>
+        <span id="results-waiting-host" class="hint-text hidden">Waiting for host to play again…</span>
+        <button id="btn-leave-results" class="btn btn-ghost btn-sm" type="button">
+          Leave Room
+        </button>
+      </div>
+    </header>
+
+    <section class="results-banner card">
+      <div id="results-headline" class="results-headline"></div>
+      <div id="results-subline" class="results-subline"></div>
+    </section>
+
+    <section id="results-paths-grid" class="results-grid"></section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+
+</html>

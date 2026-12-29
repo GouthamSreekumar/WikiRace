@@ -1,0 +1,504 @@
+"""Tests for RoomManager: moves, concurrency race, room lifecycle, and room_state rules."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from app.models import ArticleMode, ArticleSlot, ErrorCode, FinishReason, RoomState
+from app.rooms import (
+    EMPTY_ROOM_TTL_SECONDS,
+    MAX_PLAYERS_PER_ROOM,
+    RECONNECT_GRACE_SECONDS,
+    RoomError,
+    RoomManager,
+)
+from tests.conftest import FakeClock, MockWikiClient
+
+
+def _setup_graph_wiki(move_delay: float = 0.0) -> MockWikiClient:
+    wiki = MockWikiClient(move_delay=move_delay)
+    wiki.add_article("StartPage", ["MiddlePage", "US", "TargetPage"])
+    wiki.add_article("MiddlePage", ["TargetPage", "StartPage"])
+    wiki.add_article("TargetPage", ["StartPage"])
+    wiki.add_article("OtherPage", ["StartPage"])
+    wiki.add_redirect("US", "TargetPage")
+    return wiki
+
+
+@pytest.mark.anyio
+async def test_move_validation_and_redirect_win_detection() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+
+    # Disallowed namespace rejected
+    with pytest.raises(RoomError) as exc_ns:
+        await rm.process_move(room.code, "alice", "File:Logo.png", wiki)
+    assert exc_ns.value.code == ErrorCode.INVALID_NAMESPACE
+
+    # Unlinked real article rejected
+    with pytest.raises(RoomError) as exc_bad:
+        await rm.process_move(room.code, "alice", "OtherPage", wiki)
+    assert exc_bad.value.code == ErrorCode.INVALID_MOVE
+
+    # Valid linked redirect ("US" -> "TargetPage") resolves to canonical title and wins
+    clock.advance(2.5)
+    outcome = await rm.process_move(room.code, "alice", "US#History", wiki, received_at=clock.now)
+    assert outcome.won is True
+    assert outcome.step.title == "TargetPage"
+    assert outcome.step.elapsed_ms == 2500
+    assert room.state == RoomState.FINISHED
+    assert room.finish_reason == FinishReason.WINNER
+    assert room.winner == "alice"
+
+    # Subsequent move after win rejected with WRONG_STATE
+    with pytest.raises(RoomError) as exc_state:
+        await rm.process_move(room.code, "alice", "StartPage", wiki)
+    assert exc_state.value.code == ErrorCode.WRONG_STATE
+
+
+@pytest.mark.anyio
+async def test_simultaneous_winning_moves_produce_single_winner() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki(move_delay=0.02)
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.join_or_reconnect(room.code, "bob")
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+
+    clock.advance(1.2)
+    results = await asyncio.gather(
+        rm.process_move(room.code, "alice", "TargetPage", wiki, received_at=clock.now),
+        rm.process_move(room.code, "bob", "TargetPage", wiki, received_at=clock.now),
+        return_exceptions=True,
+    )
+
+    wins = [r for r in results if not isinstance(r, BaseException)]
+    errors = [r for r in results if isinstance(r, RoomError)]
+
+    assert len(wins) == 1
+    assert len(errors) == 1
+    assert errors[0].code == ErrorCode.WRONG_STATE
+    assert room.state == RoomState.FINISHED
+    assert room.winner == wins[0].player.username
+
+
+@pytest.mark.anyio
+async def test_room_state_hides_article_and_path_in_lobby_and_countdown() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+
+    start_article = await wiki.get_article("StartPage")
+
+    # LOBBY: must be null / empty even if article is passed in
+    lobby_state = rm.build_room_state_message(room, "alice", current_article=start_article)
+    assert lobby_state.state == RoomState.LOBBY
+    assert lobby_state.current_article is None
+    assert lobby_state.your_path == []
+
+    # COUNTDOWN: still must be null / empty
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    countdown_state = rm.build_room_state_message(room, "alice", current_article=start_article)
+    assert countdown_state.state == RoomState.COUNTDOWN
+    assert countdown_state.current_article is None
+    assert countdown_state.your_path == []
+    assert countdown_state.countdown_start_at is not None
+
+
+@pytest.mark.anyio
+async def test_room_lifecycle_capacity_join_rules_reconnect_host_and_cleanup() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    room = rm.create_room()
+    for i in range(MAX_PLAYERS_PER_ROOM):
+        await rm.join_or_reconnect(room.code, f"user{i}")
+
+    # 9th player rejected
+    with pytest.raises(RoomError) as exc_full:
+        await rm.join_or_reconnect(room.code, "extra")
+    assert exc_full.value.code == ErrorCode.ROOM_FULL
+
+    # Duplicate live username rejected
+    with pytest.raises(RoomError) as exc_dup:
+        await rm.join_or_reconnect(room.code, "user0", is_existing_socket_live=lambda c, u: True)
+    assert exc_dup.value.code == ErrorCode.DUPLICATE_USERNAME
+
+    # Host disconnects -> host reassigned immediately to user1
+    assert room.host == "user0"
+    _, host_changed, abandoned = await rm.disconnect_player(room.code, "user0")
+    assert host_changed is True
+    assert abandoned is False
+    assert room.host == "user1"
+
+    # Configure and start race while user0 is within 60s grace window
+    await rm.update_config(room.code, "user1", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "user1", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room.code, "user1", wiki)
+
+    # New username cannot join during COUNTDOWN
+    with pytest.raises(RoomError) as exc_prog:
+        await rm.join_or_reconnect(room.code, "latecomer")
+    assert exc_prog.value.code == ErrorCode.GAME_IN_PROGRESS
+
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+
+    # Reconnect without token or with wrong token is rejected
+    user0_token = room.players["user0"].reconnect_token
+    assert len(user0_token) >= 32
+    assert "reconnect_token" not in rm.public_players(room)[0].model_dump()
+
+    with pytest.raises(RoomError) as exc_missing_tok:
+        await rm.join_or_reconnect(
+            room.code, "user0", is_existing_socket_live=lambda c, u: False
+        )
+    assert exc_missing_tok.value.code == ErrorCode.INVALID_TOKEN
+    assert room.players["user0"].connected is False
+
+    with pytest.raises(RoomError) as exc_bad_tok:
+        await rm.join_or_reconnect(
+            room.code,
+            "user0",
+            reconnect_token="wrong-token",
+            is_existing_socket_live=lambda c, u: False,
+        )
+    assert exc_bad_tok.value.code == ErrorCode.INVALID_TOKEN
+    assert room.players["user0"].connected is False
+
+    # user0 reconnects within 60s with valid token and resumes
+    _, reconnected_player, was_reconnect = await rm.join_or_reconnect(
+        room.code,
+        "user0",
+        reconnect_token=user0_token,
+        is_existing_socket_live=lambda c, u: False,
+    )
+    assert was_reconnect is True
+    assert reconnected_player.connected is True
+    assert reconnected_player.path[0].title == "StartPage"
+
+    # Advance user0 by 1 click, then disconnect user0 past 60s grace window
+    await rm.process_move(room.code, "user0", "MiddlePage", wiki)
+    await rm.disconnect_player(room.code, "user0")
+    clock.advance(RECONNECT_GRACE_SECONDS + 1.0)
+    notices = await rm.cleanup_expired()
+    assert any(n.username == "user0" for n in notices)
+    assert room.players["user0"].permanently_removed is True
+
+    # user1 wins -> results must include user0's path and unfinished state
+    await rm.process_move(room.code, "user1", "TargetPage", wiki)
+    results = rm.build_results(room)
+    by_user = {r.username: r for r in results}
+    assert by_user["user1"].finished is True
+    assert by_user["user0"].finished is False
+    assert [s.title for s in by_user["user0"].path] == ["StartPage", "MiddlePage"]
+
+    # New username CAN join in FINISHED if slot available (user0 was permanently removed)
+    _, newcomer, _ = await rm.join_or_reconnect(room.code, "newcomer")
+    assert newcomer.username == "newcomer"
+
+    # play_again resets paths/clicks/finished and drops permanently_removed user0
+    await rm.play_again(room.code, "user1")
+    assert room.state == RoomState.LOBBY
+    assert "user0" not in room.players
+    assert room.players["user1"].clicks == 0
+    assert room.players["user1"].path == []
+    assert room.players["user1"].finished is False
+
+
+@pytest.mark.anyio
+async def test_abandonment_and_empty_room_deletion() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+
+    # Last connected player drops -> game transitions to FINISHED(abandoned)
+    _, _, abandoned = await rm.disconnect_player(room.code, "alice")
+    assert abandoned is True
+    assert room.state == RoomState.FINISHED
+    assert room.finish_reason == FinishReason.ABANDONED
+    assert room.winner is None
+
+    # After 10 minutes empty, room is deleted
+    clock.advance(EMPTY_ROOM_TTL_SECONDS + 1.0)
+    await rm.cleanup_expired()
+    assert rm.get_room(room.code) is None
+
+
+@pytest.mark.anyio
+async def test_leave_room_across_all_states_and_rules() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    # 1. LOBBY: player removed completely, host reassigned
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.join_or_reconnect(room.code, "bob")
+    assert room.host == "alice"
+
+    _, host_changed, abandoned = await rm.leave_room(room.code, "alice")
+    assert host_changed is True
+    assert abandoned is False
+    assert room.host == "bob"
+    assert "alice" not in room.players
+
+    # Username is free to rejoin in LOBBY
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.join_or_reconnect(room.code, "carol")
+
+    # 2. COUNTDOWN: quit keeps record with quit=True, blocks rejoin until LOBBY
+    await rm.update_config(room.code, "bob", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "bob", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room.code, "bob", wiki)
+    assert room.state == RoomState.COUNTDOWN
+
+    _, host_changed_cd, abandoned_cd = await rm.leave_room(room.code, "carol")
+    assert host_changed_cd is False
+    assert abandoned_cd is False
+    assert room.players["carol"].quit is True
+    assert room.players["carol"].connected is False
+    assert room.players["carol"].finished is False
+
+    with pytest.raises(RoomError) as exc_cd_rejoin:
+        await rm.join_or_reconnect(room.code, "carol")
+    assert exc_cd_rejoin.value.code == ErrorCode.GAME_IN_PROGRESS
+
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+    assert room.state == RoomState.RUNNING
+
+    # 3. RUNNING: host quits -> reassigns host, keeps path/clicks, 1 player left keeps running
+    await rm.process_move(room.code, "bob", "MiddlePage", wiki, received_at=clock.now)
+    _, host_changed_run, abandoned_run = await rm.leave_room(room.code, "bob")
+    assert host_changed_run is True
+    assert abandoned_run is False
+    assert room.host == "alice"
+    assert room.state == RoomState.RUNNING  # 1 connected player remaining -> NOT auto-win
+    assert room.players["bob"].quit is True
+    assert room.players["bob"].finished is False
+    assert room.players["bob"].connected is False
+    assert [s.title for s in room.players["bob"].path] == ["StartPage", "MiddlePage"]
+    assert room.players["bob"].clicks == 1
+
+    # Quit player cannot move or rejoin mid-round
+    with pytest.raises(RoomError) as exc_move:
+        await rm.process_move(room.code, "bob", "TargetPage", wiki)
+    assert exc_move.value.code == ErrorCode.WRONG_STATE
+
+    with pytest.raises(RoomError) as exc_rejoin:
+        await rm.join_or_reconnect(room.code, "bob")
+    assert exc_rejoin.value.code == ErrorCode.GAME_IN_PROGRESS
+
+    # Cleanup must NOT fire timeout eviction for an already-quit player
+    clock.advance(RECONNECT_GRACE_SECONDS + 5.0)
+    notices = await rm.cleanup_expired()
+    assert not any(n.username == "bob" for n in notices)
+
+    # Alice finishes -> results include quit players (bob & carol) with quit=True
+    await rm.process_move(room.code, "alice", "TargetPage", wiki, received_at=clock.now)
+    assert room.state == RoomState.FINISHED
+    results = {r.username: r for r in rm.build_results(room)}
+    assert results["alice"].finished is True
+    assert results["alice"].quit is False
+    assert results["bob"].finished is False
+    assert results["bob"].quit is True
+    assert [s.title for s in results["bob"].path] == ["StartPage", "MiddlePage"]
+    assert results["carol"].quit is True
+
+    # 4. FINISHED: play_again drops quit players and releases their usernames
+    await rm.play_again(room.code, "alice")
+    assert room.state == RoomState.LOBBY
+    assert "bob" not in room.players
+    assert "carol" not in room.players
+    await rm.join_or_reconnect(room.code, "bob")
+
+    # FINISHED leave_room removes player entirely
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+    await rm.process_move(room.code, "alice", "TargetPage", wiki, received_at=clock.now)
+    assert room.state == RoomState.FINISHED
+    await rm.leave_room(room.code, "bob")
+    assert "bob" not in room.players
+
+
+@pytest.mark.anyio
+async def test_last_player_quits_mid_game_abandons_room() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    # In COUNTDOWN
+    room1 = rm.create_room()
+    await rm.join_or_reconnect(room1.code, "alice")
+    await rm.update_config(room1.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room1.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room1.code, "alice", wiki)
+    _, _, abandoned1 = await rm.leave_room(room1.code, "alice")
+    assert abandoned1 is True
+    assert room1.state == RoomState.FINISHED
+    assert room1.finish_reason == FinishReason.ABANDONED
+
+    # In RUNNING
+    room2 = rm.create_room()
+    await rm.join_or_reconnect(room2.code, "bob")
+    await rm.update_config(room2.code, "bob", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room2.code, "bob", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room2.code, "bob", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room2.code, wiki)
+    _, _, abandoned2 = await rm.leave_room(room2.code, "bob")
+    assert abandoned2 is True
+    assert room2.state == RoomState.FINISHED
+    assert room2.finish_reason == FinishReason.ABANDONED
+
+
+@pytest.mark.anyio
+async def test_prefetch_authorization_and_rate_limits() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+
+    # Wrong state: LOBBY -> ignored
+    assert await rm.authorize_prefetch(room.code, "alice", "MiddlePage", wiki) is None
+
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    # Wrong state: COUNTDOWN -> ignored
+    assert await rm.authorize_prefetch(room.code, "alice", "MiddlePage", wiki) is None
+
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+
+    # Not in current allowed-link set -> ignored
+    assert await rm.authorize_prefetch(room.code, "alice", "OtherPage", wiki) is None
+    # Disallowed namespace -> ignored
+    assert await rm.authorize_prefetch(room.code, "alice", "File:Foo.png", wiki) is None
+
+    # Valid link up to 3 in-flight per player
+    assert await rm.authorize_prefetch(room.code, "alice", "MiddlePage", wiki) == "MiddlePage"
+    assert await rm.authorize_prefetch(room.code, "alice", "US", wiki) == "US"
+    assert await rm.authorize_prefetch(room.code, "alice", "TargetPage", wiki) == "TargetPage"
+    # 4th in-flight rejected silently
+    assert await rm.authorize_prefetch(room.code, "alice", "MiddlePage", wiki) is None
+
+    await rm.finish_prefetch(room.code, "alice")
+    await rm.finish_prefetch(room.code, "alice")
+    await rm.finish_prefetch(room.code, "alice")
+
+    # Per-room 10/sec rate limit: we already used 3 in the current 1s window; allow 7 more, block 11th
+    for _ in range(7):
+        assert await rm.authorize_prefetch(room.code, "alice", "MiddlePage", wiki) == "MiddlePage"
+        await rm.finish_prefetch(room.code, "alice")
+    assert await rm.authorize_prefetch(room.code, "alice", "MiddlePage", wiki) is None
+
+    # After 1.1s window passes, prefetch allowed again
+    clock.advance(1.1)
+    assert await rm.authorize_prefetch(room.code, "alice", "MiddlePage", wiki) == "MiddlePage"
+
+
+@pytest.mark.anyio
+async def test_tab_switch_disqualification_and_reset() -> None:
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.join_or_reconnect(room.code, "bob")
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+
+    # Non-host cannot change tab rule
+    with pytest.raises(RoomError) as exc_info:
+        await rm.set_tab_rule(room.code, "bob", True)
+    assert exc_info.value.code == ErrorCode.NOT_HOST
+
+    # Ignored when rule is disabled
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+    _, changed_off, _ = await rm.disqualify_player(room.code, "bob")
+    assert changed_off is False
+    assert room.players["bob"].disqualified is False
+
+    # Cannot change rule outside LOBBY
+    with pytest.raises(RoomError) as exc_state:
+        await rm.set_tab_rule(room.code, "alice", True)
+    assert exc_state.value.code == ErrorCode.WRONG_STATE
+
+    # Alice finishes round, play_again returns to LOBBY, enable rule and restart
+    await rm.process_move(room.code, "alice", "TargetPage", wiki, received_at=clock.now)
+    await rm.play_again(room.code, "alice")
+    await rm.set_tab_rule(room.code, "alice", True)
+    assert room.disqualify_on_tab_switch is True
+
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+
+    # Bob switches tabs -> disqualified, race continues for Alice
+    _, changed_bob, abandoned_bob = await rm.disqualify_player(room.code, "bob")
+    assert changed_bob is True
+    assert abandoned_bob is False
+    assert room.players["bob"].disqualified is True
+    assert room.state == RoomState.RUNNING
+
+    # Disqualified player cannot move or prefetch
+    with pytest.raises(RoomError) as exc_move:
+        await rm.process_move(room.code, "bob", "MiddlePage", wiki, received_at=clock.now)
+    assert exc_move.value.code == ErrorCode.WRONG_STATE
+    assert await rm.authorize_prefetch(room.code, "bob", "MiddlePage", wiki) is None
+
+    # Last eligible active player disqualified -> race abandons
+    _, changed_alice, abandoned_alice = await rm.disqualify_player(room.code, "alice")
+    assert changed_alice is True
+    assert abandoned_alice is True
+    assert room.state == RoomState.FINISHED
+    assert room.finish_reason == FinishReason.ABANDONED
+
+    # play_again resets disqualified flags
+    await rm.play_again(room.code, "alice")
+    assert room.players["alice"].disqualified is False
+    assert room.players["bob"].disqualified is False
+
+
+

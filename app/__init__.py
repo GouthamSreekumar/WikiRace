@@ -1,0 +1,1 @@
+"""WikiRace FastAPI application package."""

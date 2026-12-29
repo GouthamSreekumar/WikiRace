@@ -1,0 +1,7 @@
+tunnel: 6c5df9d3-0d88-42ee-a8c7-5a64bf816783
+credentials-file: C:\Users\sreej\.cloudflared\6c5df9d3-0d88-42ee-a8c7-5a64bf816783.json
+
+ingress:
+  - hostname: wikirace.gouthamsreekumar.dev
+    service: http://127.0.0.1:8005
+  - service: http_status:404
