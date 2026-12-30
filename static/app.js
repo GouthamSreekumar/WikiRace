@@ -264,6 +264,56 @@
       return svg;
     }
 
+    if (opt.doodle) {
+      const mini = window.WikiRaceAvatar.renderAvatarSvg(
+        {
+          ...window.WikiRaceAvatar.defaultAvatar(),
+          headwear: "none",
+          hair: "none",
+          eyes: "dots",
+          mouth: "smile",
+          bg_color: opt.id,
+        },
+        28
+      );
+      mini.classList.remove("avatar-svg");
+      mini.classList.add("avatar-option-swatch");
+      return mini;
+    }
+
+    if (opt.id === "auto" || opt.id === "inverted") {
+      swatchCounter += 1;
+      const cid = `wr-sw-clip-${swatchCounter}`;
+      const defs = document.createElementNS(ns, "defs");
+      const cp = document.createElementNS(ns, "clipPath");
+      cp.setAttribute("id", cid);
+      const maskC = document.createElementNS(ns, "circle");
+      maskC.setAttribute("cx", "14");
+      maskC.setAttribute("cy", "14");
+      maskC.setAttribute("r", "13");
+      cp.appendChild(maskC);
+      defs.appendChild(cp);
+      svg.appendChild(defs);
+      const g = document.createElementNS(ns, "g");
+      g.setAttribute("clip-path", `url(#${cid})`);
+      const r1 = document.createElementNS(ns, "rect");
+      r1.setAttribute("x", "0");
+      r1.setAttribute("y", "0");
+      r1.setAttribute("width", "14");
+      r1.setAttribute("height", "28");
+      r1.setAttribute("fill", opt.id === "auto" ? "#1f2328" : "#f4efe6");
+      const r2 = document.createElementNS(ns, "rect");
+      r2.setAttribute("x", "14");
+      r2.setAttribute("y", "0");
+      r2.setAttribute("width", "14");
+      r2.setAttribute("height", "28");
+      r2.setAttribute("fill", opt.id === "auto" ? "#f4efe6" : "#111827");
+      g.appendChild(r1);
+      g.appendChild(r2);
+      svg.appendChild(g);
+      return svg;
+    }
+
     const gradStops = Array.isArray(opt.stops)
       ? opt.stops
       : Array.isArray(opt.gradient)

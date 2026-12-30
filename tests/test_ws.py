@@ -832,6 +832,8 @@ def test_websocket_avatar_validation_and_persistence() -> None:
                 "eyewear": "round_glasses",
                 "headwear": "none",
                 "earrings": "none",
+                "line_style": "clean",
+                "outline_color": "auto",
                 "face_color": legacy_alice_av["face_color"],
                 "bg_color": legacy_alice_av["bg_color"],
             }
@@ -916,7 +918,15 @@ def test_websocket_avatar_validation_and_persistence() -> None:
 
                     ws_bob.send_json({
                         "type": "set_avatar",
-                        "avatar": {**alice_av, "head": "oval", "facial_hair": "handlebar", "face_details": "sweat"},
+                        "avatar": {
+                            **alice_av,
+                            "head": "oval",
+                            "facial_hair": "handlebar",
+                            "face_details": "sweat",
+                            "line_style": "sketchy",
+                            "outline_color": "inverted",
+                            "bg_color": "doodle_stars",
+                        },
                     })
                     upd = ws_bob.receive_json()
                     assert upd["type"] == "avatar_updated"
@@ -924,6 +934,9 @@ def test_websocket_avatar_validation_and_persistence() -> None:
                     assert upd["avatar"]["head"] == "oval"
                     assert upd["avatar"]["facial_hair"] == "handlebar"
                     assert upd["avatar"]["face_details"] == "sweat"
+                    assert upd["avatar"]["line_style"] == "sketchy"
+                    assert upd["avatar"]["outline_color"] == "inverted"
+                    assert upd["avatar"]["bg_color"] == "doodle_stars"
                     assert ws_alice_re.receive_json()["type"] == "avatar_updated"
 
 

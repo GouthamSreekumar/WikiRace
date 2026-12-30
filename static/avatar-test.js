@@ -11,7 +11,8 @@
     `${av.HAIR_COLOR_OPTIONS.length} hair colours, ${av.EYE_COLOR_OPTIONS.length} eye colours, ` +
     `${av.FACIAL_HAIR_OPTIONS.length - 1} facial hair (+none), ${av.FACE_DETAILS_OPTIONS.length - 1} face details (+none), ` +
     `${av.EYEWEAR_OPTIONS.length - 1} eyewear (+none), ${av.HEADWEAR_OPTIONS.length - 1} headwear (+none), ` +
-    `${av.EARRINGS_OPTIONS.length - 1} earrings (+none), ${av.FACE_COLOR_OPTIONS.length} face colours, ` +
+    `${av.EARRINGS_OPTIONS.length - 1} earrings (+none), ${av.LINE_STYLE_OPTIONS.length} line styles, ` +
+    `${av.OUTLINE_COLOR_OPTIONS.length} outline colours, ${av.FACE_COLOR_OPTIONS.length} face colours, ` +
     `${av.BG_COLOR_OPTIONS.length} background colours.`;
 
   function createPairCard(label, avatar) {
@@ -240,6 +241,27 @@
             ...av.defaultAvatar(),
             face_details: det.id,
             face_color: "#4c2b16",
+          })
+        );
+      }
+    }
+
+    const stylesGrid = document.getElementById("avatar-styles-grid");
+    if (stylesGrid) {
+      stylesGrid.innerHTML = "";
+      for (const ls of av.LINE_STYLE_OPTIONS) {
+        stylesGrid.appendChild(
+          createPairCard(`Line: ${ls.label}`, {
+            ...av.defaultAvatar(),
+            line_style: ls.id,
+          })
+        );
+      }
+      for (const oc of av.OUTLINE_COLOR_OPTIONS) {
+        stylesGrid.appendChild(
+          createPairCard(`Outline: ${oc.label}`, {
+            ...av.defaultAvatar(),
+            outline_color: oc.id,
           })
         );
       }

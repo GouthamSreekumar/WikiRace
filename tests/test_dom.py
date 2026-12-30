@@ -597,6 +597,22 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                   const b5DetailCount = comboB5Svg.querySelectorAll('[data-part="face-detail"]').length;
                   const hijabHidesFrontHair = !hijabSvg.querySelector('[data-part="hair-front"]');
 
+                  const stylesGridCount = document.querySelectorAll('#avatar-styles-grid .avatar-test-card').length;
+                  const markerSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), line_style: 'marker' }, 128);
+                  const sketchySvg = av.renderAvatarSvg({ ...av.defaultAvatar(), line_style: 'sketchy' }, 128);
+                  const dottedSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), line_style: 'dotted' }, 128);
+                  const invertedSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), outline_color: 'inverted', face_color: '#f9d5b8' }, 128);
+                  const blueInkSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), outline_color: '#2563eb' }, 128);
+                  const doodleStarsSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), bg_color: 'doodle_stars' }, 128);
+                  const doodleSpeedSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), bg_color: 'doodle_speed' }, 128);
+                  const sketchyLinesCount = sketchySvg.querySelectorAll('[data-part="sketch-line"]').length;
+                  const dottedHasDash = Array.from(dottedSvg.querySelectorAll('[stroke-dasharray]')).length >= 2;
+                  const markerHeadWidth = parseFloat(markerSvg.querySelector('circle[stroke-width]')?.getAttribute('stroke-width') || '0');
+                  const invertedInkLight = invertedSvg.querySelector('circle[stroke="#f4efe6"]') !== null;
+                  const blueInkApplied = blueInkSvg.querySelector('circle[stroke="#2563eb"]') !== null;
+                  const doodleStarsParts = doodleStarsSvg.querySelectorAll('[data-part="backdrop-doodle"]').length;
+                  const doodleSpeedParts = doodleSpeedSvg.querySelectorAll('[data-part="backdrop-doodle"]').length;
+
                   const fallbackBad = av.normalizeAvatar({ head: 'bad_id', hair: 'x', unknown_key: 123 });
                   const fallbackPartial = av.normalizeAvatar({ head: 'oval' });
                   const fallbackNull = av.normalizeAvatar(null);
@@ -619,9 +635,19 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                       eyewear: av.EYEWEAR_OPTIONS.length,
                       headwear: av.HEADWEAR_OPTIONS.length,
                       earrings: av.EARRINGS_OPTIONS.length,
+                      line_style: av.LINE_STYLE_OPTIONS.length,
+                      outline_color: av.OUTLINE_COLOR_OPTIONS.length,
                       face_color: av.FACE_COLOR_OPTIONS.length,
                       bg_color: av.BG_COLOR_OPTIONS.length,
                     },
+                    stylesGridCount,
+                    sketchyLinesCount,
+                    dottedHasDash,
+                    markerHeadWidth,
+                    invertedInkLight,
+                    blueInkApplied,
+                    doodleStarsParts,
+                    doodleSpeedParts,
                     hasNoneBrows: av.EYEBROW_OPTIONS.some((o) => o.id === 'none'),
                     hasNoneNose: av.NOSE_OPTIONS.some((o) => o.id === 'none'),
                     hasNoneHair: av.HAIR_OPTIONS.some((o) => o.id === 'none'),
@@ -714,9 +740,19 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                 "eyewear": 15,
                 "headwear": 21,
                 "earrings": 7,
+                "line_style": 4,
+                "outline_color": 10,
                 "face_color": 20,
-                "bg_color": 25,
+                "bg_color": 30,
             }
+            assert res["stylesGridCount"] == 14
+            assert res["sketchyLinesCount"] >= 3
+            assert res["dottedHasDash"] is True
+            assert res["markerHeadWidth"] >= 3.0
+            assert res["invertedInkLight"] is True
+            assert res["blueInkApplied"] is True
+            assert res["doodleStarsParts"] == 6
+            assert res["doodleSpeedParts"] == 16
             assert res["hasNoneBrows"] is True
             assert res["hasNoneNose"] is True
             assert res["hasNoneHair"] is True
@@ -754,15 +790,15 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["accHeadsCount"] == 129
             assert res["headwearCount"] == 180
             assert res["exprCount"] == 65
-            assert res["colorsCount"] == 25
+            assert res["colorsCount"] == 30
             assert res["facialHairGridCount"] == 384
             assert res["detailsGridCount"] == 20
-            assert res["matrixInitCount"] == 2350
+            assert res["matrixInitCount"] == 2540
             assert res["filteredEyeCount"] == 10
-            assert res["filteredBgCount"] == 25
-            assert res["cardsLen"] == 3468
-            assert res["cardsAfter"] == 3468
-            assert res["renderedSvgCount"] == 6936
+            assert res["filteredBgCount"] == 30
+            assert res["cardsLen"] == 3677
+            assert res["cardsAfter"] == 3677
+            assert res["renderedSvgCount"] == 7354
             assert "10 heads, 20 eyes" in res["summaryText"]
             assert res["scriptOrderValid"] is True
             assert res["widths32All32"] is True
@@ -786,8 +822,8 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["fallbackPartialNose"] == "none"
             assert res["fallbackPartialFacialHair"] == "none"
             assert res["fallbackPartialDetails"] == "none"
-            assert res["fallbackNullKeys"] == 15
-            assert res["categoriesCount"] == 15
+            assert res["fallbackNullKeys"] == 17
+            assert res["categoriesCount"] == 17
             assert res["cspViolations"] == []
     finally:
         if browser_proc is not None:
@@ -904,9 +940,9 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 msg_id=3,
             )
             assert init_res["hasPreview"] is True
-            assert init_res["savedKeys"] == 15
+            assert init_res["savedKeys"] == 17
 
-            # Corrupt storage -> reload falls back to random valid 15-key avatar
+            # Corrupt storage -> reload falls back to random valid 17-key avatar
             await _cdp_eval(
                 cdp,
                 "(() => { localStorage.setItem('wikirace_avatar', '{not-json'); return true; })()",
@@ -926,7 +962,7 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 """,
                 msg_id=6,
             )
-            assert corrupt_res["validLen"] == 15
+            assert corrupt_res["validLen"] == 17
             assert corrupt_res["hasSvg"] is True
 
             # Partial / unknown fields -> normalize falls back missing/bad fields to DEFAULTS

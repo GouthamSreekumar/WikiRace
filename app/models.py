@@ -40,6 +40,8 @@ class AvatarConfig(BaseModel):
     eyewear: str = AVATAR_DEFAULTS["eyewear"]
     headwear: str = AVATAR_DEFAULTS["headwear"]
     earrings: str = AVATAR_DEFAULTS["earrings"]
+    line_style: str = AVATAR_DEFAULTS["line_style"]
+    outline_color: str = AVATAR_DEFAULTS["outline_color"]
     face_color: str = AVATAR_DEFAULTS["face_color"]
     bg_color: str = AVATAR_DEFAULTS["bg_color"]
 

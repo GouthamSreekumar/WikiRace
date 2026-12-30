@@ -79,8 +79,26 @@
     return hexRelativeLuminance(faceHex) < 0.16 ? "#f4efe6" : "#1f2328";
   }
 
-  function hairStyleForFace(faceHex, hairColorId = DEFAULTS.hair_color, defsEl = null, gradId = "") {
+  function resolveOutlineInk(faceHex, outlineColorId = DEFAULTS.outline_color) {
+    if (outlineColorId === "inverted") {
+      return hexRelativeLuminance(faceHex) < 0.16 ? "#111827" : "#f4efe6";
+    }
+    if (typeof outlineColorId === "string" && /^#[0-9a-fA-F]{6}$/.test(outlineColorId)) {
+      return outlineColorId;
+    }
+    return lineInkForFace(faceHex);
+  }
+
+  function hairStyleForFace(
+    faceHex,
+    hairColorId = DEFAULTS.hair_color,
+    defsEl = null,
+    gradId = "",
+    outlineColorId = DEFAULTS.outline_color
+  ) {
     const faceLum = hexRelativeLuminance(faceHex);
+    const hasCustomOutline = Boolean(outlineColorId && outlineColorId !== "auto");
+    const customInk = hasCustomOutline ? resolveOutlineInk(faceHex, outlineColorId) : null;
     const opt = OPTION_MAPS.hair_color ? OPTION_MAPS.hair_color[hairColorId] : null;
     if (opt && Array.isArray(opt.stops) && opt.stops.length >= 2) {
       let fillRef = opt.stops[0];
@@ -106,7 +124,7 @@
         fillRef = `url(#${gradId})`;
       }
       const minLum = Math.min(hexRelativeLuminance(opt.stops[0]), hexRelativeLuminance(opt.stops[1]));
-      if (faceLum < 0.16 && minLum < 0.08) {
+      if (!hasCustomOutline && faceLum < 0.16 && minLum < 0.08) {
         return {
           fill: fillRef,
           stroke: "rgba(244, 239, 230, 0.45)",
@@ -115,7 +133,7 @@
       }
       return {
         fill: fillRef,
-        stroke: faceLum < 0.16 ? "#f4efe6" : "#1f2328",
+        stroke: customInk || (faceLum < 0.16 ? "#f4efe6" : "#1f2328"),
         strokeWidth: 2.3,
       };
     }
@@ -125,7 +143,7 @@
         ? hairColorId
         : DEFAULTS.hair_color;
     const hairLum = hexRelativeLuminance(chosenHair);
-    if (faceLum < 0.16 && hairLum < 0.08) {
+    if (!hasCustomOutline && faceLum < 0.16 && hairLum < 0.08) {
       return {
         fill: chosenHair === "#2a262c" ? "#161419" : chosenHair,
         stroke: "rgba(244, 239, 230, 0.42)",
@@ -134,9 +152,185 @@
     }
     return {
       fill: chosenHair,
-      stroke: faceLum < 0.16 ? "#f4efe6" : "#1f2328",
+      stroke: customInk || (faceLum < 0.16 ? "#f4efe6" : "#1f2328"),
       strokeWidth: 2.3,
     };
+  }
+
+  function renderBackdropLayer(clippedGroup, bgId, defsEl, gradId) {
+    if (bgId === "transparent") return;
+    const opt = OPTION_MAPS.bg_color ? OPTION_MAPS.bg_color[bgId] : null;
+    if (opt && opt.doodle) {
+      if (opt.doodle === "grid") {
+        clippedGroup.appendChild(
+          svgEl("rect", { x: 0, y: 0, width: 100, height: 100, fill: "#fefce8", "data-part": "backdrop" })
+        );
+        for (let pos = 12; pos < 100; pos += 12) {
+          clippedGroup.appendChild(
+            svgEl("path", {
+              d: `M${pos} 0 L${pos} 100 M0 ${pos} L100 ${pos}`,
+              stroke: "#93c5fd",
+              "stroke-width": 1.1,
+              "data-part": "backdrop-doodle",
+            })
+          );
+        }
+        clippedGroup.appendChild(
+          svgEl("path", { d: "M18 0 L18 100", stroke: "#fca5a5", "stroke-width": 1.6, "data-part": "backdrop-doodle" })
+        );
+        return;
+      }
+      if (opt.doodle === "paper") {
+        clippedGroup.appendChild(
+          svgEl("rect", { x: 0, y: 0, width: 100, height: 100, fill: "#f1f5f9", "data-part": "backdrop" })
+        );
+        for (const [pts, shade] of [
+          ["0,0 52,0 32,34 0,28", "#e2e8f0"],
+          ["52,0 100,0 100,32 68,26", "#cbd5e1"],
+          ["0,64 28,74 16,100 0,100", "#cbd5e1"],
+          ["72,66 100,56 100,100 66,100", "#e2e8f0"],
+        ]) {
+          clippedGroup.appendChild(svgEl("polygon", { points: pts, fill: shade, "data-part": "backdrop-doodle" }));
+        }
+        clippedGroup.appendChild(
+          svgEl("path", {
+            d: "M0 28 L32 34 L52 0 M32 34 L68 26 L100 32 M0 64 L28 74 L16 100 M72 66 L100 56",
+            fill: "none",
+            stroke: "#94a3b8",
+            "stroke-width": 1.2,
+            "data-part": "backdrop-doodle",
+          })
+        );
+        return;
+      }
+      if (opt.doodle === "stars") {
+        clippedGroup.appendChild(
+          svgEl("rect", { x: 0, y: 0, width: 100, height: 100, fill: "#1e1b4b", "data-part": "backdrop" })
+        );
+        for (const [sx, sy, r, col] of [
+          [16, 18, 5, "#fde047"],
+          [84, 18, 4.5, "#38bdf8"],
+          [11, 50, 4.2, "#38bdf8"],
+          [89, 50, 5, "#fde047"],
+          [18, 84, 4.8, "#fde047"],
+          [82, 84, 4.2, "#f472b6"],
+        ]) {
+          clippedGroup.appendChild(
+            svgEl("path", {
+              d: `M${sx} ${sy - r} L${sx + r * 0.35} ${sy - r * 0.35} L${sx + r} ${sy} L${sx + r * 0.35} ${sy + r * 0.35} L${sx} ${sy + r} L${sx - r * 0.35} ${sy + r * 0.35} L${sx - r} ${sy} L${sx - r * 0.35} ${sy - r * 0.35} Z`,
+              fill: col,
+              "data-part": "backdrop-doodle",
+            })
+          );
+        }
+        return;
+      }
+      if (opt.doodle === "sparkles") {
+        clippedGroup.appendChild(
+          svgEl("rect", { x: 0, y: 0, width: 100, height: 100, fill: "#fdf2f8", "data-part": "backdrop" })
+        );
+        for (const [sx, sy, s, col] of [
+          [15, 22, 6, "#ec4899"],
+          [85, 20, 5.5, "#f59e0b"],
+          [12, 74, 5, "#8b5cf6"],
+          [86, 76, 6, "#ec4899"],
+        ]) {
+          clippedGroup.appendChild(
+            svgEl("path", {
+              d: `M${sx} ${sy - s} Q${sx} ${sy} ${sx + s} ${sy} Q${sx} ${sy} ${sx} ${sy + s} Q${sx} ${sy} ${sx - s} ${sy} Q${sx} ${sy} ${sx} ${sy - s} Z`,
+              fill: col,
+              "data-part": "backdrop-doodle",
+            })
+          );
+        }
+        for (const [dx, dy] of [
+          [26, 12],
+          [74, 11],
+          [91, 46],
+          [9, 46],
+        ]) {
+          clippedGroup.appendChild(svgEl("circle", { cx: dx, cy: dy, r: 2.0, fill: "#f59e0b", "data-part": "backdrop-doodle" }));
+        }
+        return;
+      }
+      if (opt.doodle === "speed") {
+        clippedGroup.appendChild(
+          svgEl("rect", { x: 0, y: 0, width: 100, height: 100, fill: "#fef9c3", "data-part": "backdrop" })
+        );
+        for (let i = 0; i < 16; i += 1) {
+          const ang = (i * Math.PI * 2) / 16;
+          const x1 = +(50 + Math.cos(ang) * 32).toFixed(2);
+          const y1 = +(50 + Math.sin(ang) * 32).toFixed(2);
+          const x2 = +(50 + Math.cos(ang - 0.05) * 52).toFixed(2);
+          const y2 = +(50 + Math.sin(ang - 0.05) * 52).toFixed(2);
+          const x3 = +(50 + Math.cos(ang + 0.05) * 52).toFixed(2);
+          const y3 = +(50 + Math.sin(ang + 0.05) * 52).toFixed(2);
+          clippedGroup.appendChild(
+            svgEl("polygon", {
+              points: `${x1},${y1} ${x2},${y2} ${x3},${y3}`,
+              fill: "#1d4ed8",
+              opacity: "0.75",
+              "data-part": "backdrop-doodle",
+            })
+          );
+        }
+        return;
+      }
+    }
+
+    const bgFill = resolveBackgroundFill(bgId, defsEl, gradId);
+    if (bgFill !== null) {
+      clippedGroup.appendChild(
+        svgEl("circle", { cx: 50, cy: 50, r: 50, fill: bgFill, "data-part": "backdrop" })
+      );
+    }
+  }
+
+  function applyOutlineAndLineStyle(clippedGroup, outlineColorId, ink, lineStyle) {
+    const customOutline = Boolean(outlineColorId && outlineColorId !== "auto");
+    const stroked = Array.from(clippedGroup.querySelectorAll("[stroke]")).filter((el) => {
+      const dp = el.getAttribute("data-part");
+      return dp !== "backdrop" && dp !== "backdrop-doodle";
+    });
+
+    if (customOutline) {
+      for (const el of stroked) {
+        const s = el.getAttribute("stroke");
+        if (s === "#1f2328" || s === "#172554") {
+          el.setAttribute("stroke", ink);
+        }
+      }
+    }
+
+    if (lineStyle === "marker") {
+      for (const el of stroked) {
+        const w = parseFloat(el.getAttribute("stroke-width") || "2");
+        el.setAttribute("stroke-width", String(+Math.min(6.5, Math.max(2.2, w * 1.45)).toFixed(2)));
+        el.setAttribute("stroke-linecap", "round");
+        el.setAttribute("stroke-linejoin", "round");
+      }
+    } else if (lineStyle === "dotted") {
+      for (const el of stroked) {
+        el.setAttribute("stroke-dasharray", "1.6 4.4");
+        el.setAttribute("stroke-linecap", "round");
+      }
+    } else if (lineStyle === "sketchy") {
+      const toClone = stroked.slice(0, 12);
+      for (const el of stroked) {
+        el.setAttribute("stroke-dasharray", "8 1.8 4 1.8");
+        el.setAttribute("stroke-linecap", "round");
+      }
+      for (const el of toClone) {
+        const clone = el.cloneNode(false);
+        clone.setAttribute("fill", "none");
+        clone.setAttribute("stroke-width", "1.2");
+        clone.setAttribute("opacity", "0.52");
+        clone.setAttribute("data-part", "sketch-line");
+        const existingTx = clone.getAttribute("transform") || "";
+        clone.setAttribute("transform", `${existingTx} translate(1.1 -0.8)`.trim());
+        clippedGroup.appendChild(clone);
+      }
+    }
   }
 
   function resolveBackgroundFill(bgId, defsEl, gradId) {
@@ -3538,7 +3732,7 @@
 
   function renderAvatarSvg(rawAvatar, sizePx = 32) {
     const avatar = normalizeAvatar(rawAvatar);
-    const ink = lineInkForFace(avatar.face_color);
+    const ink = resolveOutlineInk(avatar.face_color, avatar.outline_color);
     const headwearRule = HEADWEAR_RULES[avatar.headwear] || HEADWEAR_RULES.none;
     const isFullCoverHat = headwearRule.hairClip === "full_cover";
     const isHijab = headwearRule.hairClip === "hijab_cover";
@@ -3573,16 +3767,17 @@
       );
       defs.appendChild(hatClip);
     }
-    const hairStyle = hairStyleForFace(avatar.face_color, avatar.hair_color, defs, hairGradId);
-    const bgFill = resolveBackgroundFill(avatar.bg_color, defs, bgGradId);
+    const hairStyle = hairStyleForFace(
+      avatar.face_color,
+      avatar.hair_color,
+      defs,
+      hairGradId,
+      avatar.outline_color
+    );
     svg.appendChild(defs);
 
     const clipped = svgEl("g", { "clip-path": `url(#${clipId})` });
-    if (bgFill !== null) {
-      clipped.appendChild(
-        svgEl("circle", { cx: 50, cy: 50, r: 50, fill: bgFill, "data-part": "backdrop" })
-      );
-    }
+    renderBackdropLayer(clipped, avatar.bg_color, defs, bgGradId);
 
     const drawBackHair = HAIR_BACK_RENDERERS[avatar.hair];
     if (!isHijab && drawBackHair && !(isFullCoverHat && CROWN_BACK_HAIRS.has(avatar.hair))) {
@@ -3667,6 +3862,8 @@
       drawHeadwear(clipped, avatar.head, avatar.hair, ink);
     }
 
+    applyOutlineAndLineStyle(clipped, avatar.outline_color, ink, avatar.line_style);
+
     svg.appendChild(clipped);
     svg.appendChild(
       svgEl("circle", {
@@ -3698,6 +3895,8 @@
     EYEWEAR_OPTIONS: CATALOG.eyewear,
     HEADWEAR_OPTIONS: CATALOG.headwear,
     EARRINGS_OPTIONS: CATALOG.earrings,
+    LINE_STYLE_OPTIONS: CATALOG.line_style,
+    OUTLINE_COLOR_OPTIONS: CATALOG.outline_color,
     FACE_COLOR_OPTIONS: CATALOG.face_color,
     BG_COLOR_OPTIONS: CATALOG.bg_color,
     LAYER_RULES,
@@ -3706,6 +3905,7 @@
     normalizeAvatar,
     hexRelativeLuminance,
     lineInkForFace,
+    resolveOutlineInk,
     hairStyleForFace,
     headHalfWidthAtY,
     headLowerPerimeter,

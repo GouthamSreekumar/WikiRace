@@ -919,6 +919,22 @@ async def test_avatar_validation_state_lock_and_rate_limit() -> None:
     for fd in ("blush", "scar_cheek", "paint_tiger", "paint_star"):
         await rm.set_avatar(room.code, "bob", combo_b5.model_copy(update={"face_details": fd}))
 
+    # Batch 6: line_style (4), outline_color (10), doodle backgrounds (5) + defaults
+    assert AvatarConfig(head="oval").line_style == "clean"
+    assert AvatarConfig(head="oval").outline_color == "auto"
+    clock.advance(10.1)
+    for ls in ("clean", "marker", "sketchy", "dotted"):
+        await rm.set_avatar(room.code, "bob", combo_b5.model_copy(update={"line_style": ls}))
+    for oc in ("auto", "inverted", "#2563eb", "#db2777"):
+        await rm.set_avatar(room.code, "bob", combo_b5.model_copy(update={"outline_color": oc}))
+    clock.advance(10.1)
+    for dbg in ("doodle_grid", "doodle_paper", "doodle_stars", "doodle_sparkles", "doodle_speed"):
+        await rm.set_avatar(room.code, "bob", combo_b5.model_copy(update={"bg_color": dbg}))
+    with pytest.raises(ValidationError):
+        AvatarConfig(line_style="neon")
+    with pytest.raises(ValidationError):
+        AvatarConfig(outline_color="rainbow")
+
 
 
 
