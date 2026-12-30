@@ -42,7 +42,9 @@ from app.models import (
     RoomState,
     SetTabRuleMessage,
     StartGameMessage,
+    TabHiddenMessage,
     TabSwitchedMessage,
+    TabVisibleMessage,
     UpdateConfigMessage,
 )
 from app import rooms as rooms_mod
@@ -349,23 +351,48 @@ async def _handle_client_message(
             )
             return False
 
-        if isinstance(msg, TabSwitchedMessage):
-            updated_room, disqualified_now, game_abandoned = await room_manager.disqualify_player(
+        if isinstance(msg, (TabSwitchedMessage, TabHiddenMessage)):
+            updated_room, hidden_at = await room_manager.mark_tab_hidden(room_code, username)
+            if updated_room is not None and hidden_at is not None:
+                target_player = updated_room.players.get(username)
+                if target_player is not None and (
+                    target_player.tab_dq_task is None or target_player.tab_dq_task.done()
+                ):
+                    target_player.tab_dq_task = asyncio.create_task(
+                        _run_tab_grace_disqualification(
+                            room_code=updated_room.code,
+                            username=username,
+                            hidden_at=hidden_at,
+                            room_manager=room_manager,
+                            hub=hub,
+                        )
+                    )
+            return False
+
+        if isinstance(msg, TabVisibleMessage):
+            updated_room, should_dq, hidden_at = await room_manager.mark_tab_visible(
                 room_code, username
             )
-            if updated_room is not None and disqualified_now:
-                await hub.broadcast(
-                    updated_room.code,
-                    PlayerDisqualifiedMessage(
-                        username=username,
-                        players=room_manager.public_players(updated_room),
-                    ),
+            if updated_room is not None and should_dq and hidden_at is not None:
+                dq_room, disqualified_now, game_abandoned = await room_manager.disqualify_player(
+                    room_code,
+                    username,
+                    expected_hidden_at=hidden_at,
+                    force_now=hidden_at + rooms_mod.TAB_SWITCH_GRACE_SECONDS,
                 )
-                if game_abandoned:
+                if dq_room is not None and disqualified_now:
                     await hub.broadcast(
-                        updated_room.code,
-                        room_manager.build_game_over_message(updated_room),
+                        dq_room.code,
+                        PlayerDisqualifiedMessage(
+                            username=username,
+                            players=room_manager.public_players(dq_room),
+                        ),
                     )
+                    if game_abandoned:
+                        await hub.broadcast(
+                            dq_room.code,
+                            room_manager.build_game_over_message(dq_room),
+                        )
             return False
 
         if isinstance(msg, UpdateConfigMessage):
@@ -477,6 +504,46 @@ async def _handle_client_message(
             ErrorMessage(code=exc.code, message=exc.message),
         )
     return False
+
+
+async def _run_tab_grace_disqualification(
+    room_code: str,
+    username: str,
+    hidden_at: float,
+    room_manager: RoomManager,
+    hub: ConnectionHub,
+) -> None:
+    """Wait TAB_SWITCH_GRACE_SECONDS while hidden, then disqualify unless player returned."""
+    try:
+        grace = rooms_mod.TAB_SWITCH_GRACE_SECONDS
+        wall_deadline = time.time() + grace
+        while True:
+            remaining = wall_deadline - time.time()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(remaining)
+
+        updated_room, disqualified_now, game_abandoned = await room_manager.disqualify_player(
+            room_code,
+            username,
+            expected_hidden_at=hidden_at,
+            force_now=hidden_at + grace,
+        )
+        if updated_room is not None and disqualified_now:
+            await hub.broadcast(
+                updated_room.code,
+                PlayerDisqualifiedMessage(
+                    username=username,
+                    players=room_manager.public_players(updated_room),
+                ),
+            )
+            if game_abandoned:
+                await hub.broadcast(
+                    updated_room.code,
+                    room_manager.build_game_over_message(updated_room),
+                )
+    except asyncio.CancelledError:
+        return
 
 
 async def _send_move_outcome(

@@ -15,13 +15,30 @@ from typing import TYPE_CHECKING, Generic, TypeVar
 from urllib.parse import quote, unquote, urlparse
 
 import httpx
+import tinycss2
+from tinycss2 import ast as css_ast
 
 from app.metrics import ArticleTiming
 
 if TYPE_CHECKING:
     from lxml.etree import Element
 
-USER_AGENT = "WikiRace/1.0 (https://github.com/wikirace-app/wikirace; contact@wikirace.local)"
+APP_NAME = "WikiRace/1.0"
+APP_URL = "https://github.com/GouthamSreekumar/WikiRace"
+DEFAULT_WIKI_CONTACT = "contact@wikirace.local"
+
+
+def build_user_agent(contact: str | None = None) -> str:
+    """Build a Wikimedia-friendly User-Agent with the app name and configurable contact."""
+    resolved = (
+        contact if contact is not None else os.environ.get("WIKI_CONTACT", DEFAULT_WIKI_CONTACT)
+    ).strip()
+    if not resolved:
+        resolved = DEFAULT_WIKI_CONTACT
+    return f"{APP_NAME} ({APP_URL}; {resolved})"
+
+
+USER_AGENT = build_user_agent()
 WIKI_API_URL = "https://en.wikipedia.org/w/api.php"
 WIKI_REST_HTML_URL = "https://en.wikipedia.org/api/rest_v1/page/html/{slug}"
 WIKI_REST_SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/{slug}"
@@ -198,12 +215,14 @@ TAG_ALLOWED_ATTRS: dict[str, frozenset[str]] = {
     "time": frozenset({"datetime"}),
 }
 
-_CSS_IMPORT_RE = re.compile(r"@import\b[^;]*;?", re.IGNORECASE)
-_CSS_JS_RE = re.compile(r"javascript\s*:", re.IGNORECASE)
-_CSS_EXPR_RE = re.compile(r"expression\s*\(", re.IGNORECASE)
+_DISALLOWED_CSS_FUNCTIONS: frozenset[str] = frozenset(
+    {"url", "expression", "image-set", "-webkit-image-set"}
+)
+_DISALLOWED_CSS_PROPERTIES: frozenset[str] = frozenset(
+    {"behavior", "-moz-binding", "binding"}
+)
+_SAFE_CSS_AT_RULES: frozenset[str] = frozenset({"media", "supports"})
 _CSS_ENDSTYLE_RE = re.compile(r"</\s*style", re.IGNORECASE)
-_CSS_INLINE_URL_RE = re.compile(r"url\s*\([^)]*\)", re.IGNORECASE)
-_CSS_BEHAVIOR_RE = re.compile(r"(?:behavior|-moz-binding)\s*:", re.IGNORECASE)
 _MW_AUTO_ID_RE = re.compile(r"^mw[A-Za-z0-9_-]{2,6}$")
 _HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _DECOMPOSE_EDIT_CLASSES = frozenset({"mw-editsection", "mw-editsection-bracket", "mw-empty-elt"})
@@ -560,21 +579,99 @@ def extract_article_title_from_href(href: str) -> tuple[str | None, str | None]:
     return title, None
 
 
+def _css_tokens_are_safe(tokens: list[css_ast.Node]) -> bool:
+    """Recursively verify tinycss2 component tokens contain no url(), scripts, or parse errors."""
+    for node in tokens:
+        if isinstance(node, css_ast.ParseError):
+            return False
+        if isinstance(node, css_ast.URLToken):
+            return False
+        if isinstance(node, css_ast.FunctionBlock):
+            if node.lower_name in _DISALLOWED_CSS_FUNCTIONS or "url" in node.lower_name:
+                return False
+            if not _css_tokens_are_safe(node.arguments):
+                return False
+            continue
+        if isinstance(
+            node,
+            (css_ast.ParenthesesBlock, css_ast.SquareBracketsBlock, css_ast.CurlyBracketsBlock),
+        ):
+            if not _css_tokens_are_safe(node.content):
+                return False
+            continue
+        if isinstance(node, (css_ast.StringToken, css_ast.IdentToken)):
+            val = node.value.lower()
+            if (
+                "javascript:" in val
+                or "vbscript:" in val
+                or "expression(" in val
+                or _CSS_ENDSTYLE_RE.search(val)
+            ):
+                return False
+    return True
+
+
+def _sanitize_css_declaration_list(tokens: list[css_ast.Node] | str) -> str:
+    """Parse declarations with tinycss2 and drop unsafe properties, values, and parse errors."""
+    parsed = tinycss2.parse_declaration_list(
+        tokens, skip_comments=True, skip_whitespace=True
+    )
+    safe_parts: list[str] = []
+    for item in parsed:
+        if not isinstance(item, css_ast.Declaration):
+            continue
+        if item.lower_name in _DISALLOWED_CSS_PROPERTIES:
+            continue
+        if not _css_tokens_are_safe(item.value):
+            continue
+        serialized = tinycss2.serialize([item]).strip().rstrip(";").strip()
+        if not serialized or _CSS_ENDSTYLE_RE.search(serialized):
+            continue
+        safe_parts.append(serialized)
+    return ";".join(safe_parts)
+
+
+def _sanitize_css_rule_nodes(rules: list[css_ast.Node]) -> str:
+    """Recursively sanitize qualified CSS rules and safe @media/@supports blocks."""
+    safe_rules: list[str] = []
+    for rule in rules:
+        if isinstance(rule, css_ast.QualifiedRule):
+            if not _css_tokens_are_safe(rule.prelude):
+                continue
+            prelude = tinycss2.serialize(rule.prelude).strip()
+            body = _sanitize_css_declaration_list(rule.content)
+            if prelude and body and not _CSS_ENDSTYLE_RE.search(prelude):
+                safe_rules.append(f"{prelude}{{{body}}}")
+        elif isinstance(rule, css_ast.AtRule):
+            if rule.lower_at_keyword not in _SAFE_CSS_AT_RULES or rule.content is None:
+                continue
+            if not _css_tokens_are_safe(rule.prelude):
+                continue
+            prelude = tinycss2.serialize(rule.prelude).strip()
+            inner_nodes = tinycss2.parse_rule_list(
+                rule.content, skip_comments=True, skip_whitespace=True
+            )
+            inner_css = _sanitize_css_rule_nodes(inner_nodes)
+            if prelude and inner_css and not _CSS_ENDSTYLE_RE.search(prelude):
+                safe_rules.append(f"@{rule.lower_at_keyword} {prelude}{{{inner_css}}}")
+    return "\n".join(safe_rules)
+
+
 def _sanitize_css(css_text: str) -> str:
-    """Strip dangerous CSS constructs (@import, javascript:, expression(), </style)."""
-    cleaned = _CSS_IMPORT_RE.sub("", css_text)
-    cleaned = _CSS_JS_RE.sub("", cleaned)
-    cleaned = _CSS_EXPR_RE.sub("", cleaned)
-    cleaned = _CSS_ENDSTYLE_RE.sub("", cleaned)
-    return cleaned
+    """Parse and sanitize a <style> block via tinycss2, blocking @import, url(), and expressions."""
+    if not css_text or not css_text.strip():
+        return ""
+    rules = tinycss2.parse_stylesheet(
+        css_text, skip_comments=True, skip_whitespace=True
+    )
+    return _sanitize_css_rule_nodes(rules)
 
 
 def _sanitize_inline_style(style_text: str) -> str:
-    """Sanitize inline style attributes while preserving safe layout/navbox rules."""
-    cleaned = _sanitize_css(style_text)
-    cleaned = _CSS_INLINE_URL_RE.sub("", cleaned)
-    cleaned = _CSS_BEHAVIOR_RE.sub("", cleaned)
-    return cleaned.strip()
+    """Parse and sanitize an inline style attribute via tinycss2 while preserving safe layout rules."""
+    if not style_text or not style_text.strip():
+        return ""
+    return _sanitize_css_declaration_list(style_text)
 
 
 def _filter_lxml_attributes(el: Element) -> None:
@@ -842,12 +939,14 @@ class WikiClient:
         cache_max_bytes: int = DEFAULT_CACHE_MAX_BYTES,
         cache_ttl_seconds: float = DEFAULT_CACHE_TTL_SECONDS,
         max_concurrency: int = DEFAULT_WIKI_CONCURRENCY,
+        contact: str | None = None,
     ) -> None:
+        self.user_agent = build_user_agent(contact)
         self._owns_client = http_client is None
         self._client = http_client or httpx.AsyncClient(
             http2=True,
             headers={
-                "User-Agent": USER_AGENT,
+                "User-Agent": self.user_agent,
                 "Accept-Encoding": "gzip, deflate",
             },
             limits=httpx.Limits(
@@ -858,6 +957,9 @@ class WikiClient:
             timeout=httpx.Timeout(8.0, connect=3.0),
             follow_redirects=True,
         )
+        existing_ua = (self._client.headers.get("user-agent") or "").strip()
+        if not existing_ua or existing_ua.lower().startswith("python-httpx/"):
+            self._client.headers["User-Agent"] = self.user_agent
         self._semaphore = PrioritySemaphore(limit=max_concurrency)
         self._article_cache = ByteTTLLRUCache(
             max_bytes=cache_max_bytes, ttl_seconds=cache_ttl_seconds
@@ -912,11 +1014,16 @@ class WikiClient:
         async with self._semaphore.slot(priority=priority):
             for attempt in range(2):
                 try:
+                    req_headers = (
+                        None
+                        if (self._client.headers.get("user-agent") or "").strip()
+                        else {"User-Agent": self.user_agent}
+                    )
                     response = await self._client.request(
                         method,
                         url,
                         params=params,
-                        headers={"User-Agent": USER_AGENT},
+                        headers=req_headers,
                     )
                     if response.status_code in (429, 500, 502, 503, 504):
                         if attempt == 0:

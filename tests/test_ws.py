@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+import app.main as main_mod
 import app.rooms as rooms_mod
 from app import ws_handlers
 from app.main import create_app
@@ -29,6 +31,14 @@ def _build_test_client() -> tuple[TestClient, RoomManager, MockWikiClient]:
 def test_http_room_and_search_endpoints() -> None:
     client, _, _ = _build_test_client()
     with client:
+        idx = client.get("/")
+        assert idx.status_code == 200
+        csp = idx.headers.get("Content-Security-Policy", "")
+        assert "script-src 'self'" in csp
+        assert "connect-src 'self' ws: wss:" in csp
+        assert "*.wikimedia.org" in csp
+        assert "object-src 'none'" in csp
+
         res = client.post("/api/rooms")
         assert res.status_code == 201
         code = res.json()["code"]
@@ -327,8 +337,9 @@ def test_websocket_prefetch_is_silent_and_never_changes_clicks(monkeypatch) -> N
                 assert [s["title"] for s in alice_res["path"]] == ["Alpha", "Gamma"]
 
 
-def test_websocket_tab_switch_disqualification() -> None:
-    client, _, _ = _build_test_client()
+def test_websocket_tab_switch_disqualification(monkeypatch) -> None:
+    monkeypatch.setattr(rooms_mod, "TAB_SWITCH_GRACE_SECONDS", 0.15)
+    client, rm, _ = _build_test_client()
     with client:
         code = client.post("/api/rooms").json()["code"]
         with client.websocket_connect(f"/ws/{code}?username=alice") as ws_alice:
@@ -337,7 +348,9 @@ def test_websocket_tab_switch_disqualification() -> None:
             assert rs_alice["disqualify_on_tab_switch"] is False
 
             with client.websocket_connect(f"/ws/{code}?username=bob") as ws_bob:
-                assert ws_bob.receive_json()["type"] == "room_state"
+                rs_bob = ws_bob.receive_json()
+                assert rs_bob["type"] == "room_state"
+                bob_token = rs_bob["reconnect_token"]
                 assert ws_alice.receive_json()["type"] == "player_joined"
 
                 # Non-host rejected
@@ -374,18 +387,36 @@ def test_websocket_tab_switch_disqualification() -> None:
                 assert gs_alice["disqualify_on_tab_switch"] is True
                 assert gs_bob["disqualify_on_tab_switch"] is True
 
-                # Bob switches tabs -> both notified
-                ws_bob.send_json({"type": "tab_switched"})
-                dq_alice = ws_alice.receive_json()
-                dq_bob = ws_bob.receive_json()
-                assert dq_alice["type"] == "player_disqualified"
-                assert dq_alice["username"] == "bob"
-                assert dq_bob["type"] == "player_disqualified"
-                assert next(p for p in dq_alice["players"] if p["username"] == "bob")["disqualified"] is True
-
-                # Bob's subsequent move is rejected
+                # 1. Bob hides tab then returns before grace expires -> NOT disqualified
+                ws_bob.send_json({"type": "tab_hidden"})
+                ws_bob.send_json({"type": "tab_visible"})
                 ws_bob.send_json({"type": "move", "title": "Beta"})
-                move_err = ws_bob.receive_json()
+                assert ws_bob.receive_json()["type"] == "move_accepted"
+                assert ws_alice.receive_json()["type"] == "player_progress"
+                assert ws_bob.receive_json()["type"] == "player_progress"
+
+                # 2. Bob hides tab and disconnects -> grace timer MUST keep running and DQ Bob
+                ws_bob.send_json({"type": "tab_hidden"})
+
+            left_msg = ws_alice.receive_json()
+            assert left_msg["type"] == "player_left"
+            assert left_msg["username"] == "bob"
+
+            dq_alice = ws_alice.receive_json()
+            assert dq_alice["type"] == "player_disqualified"
+            assert dq_alice["username"] == "bob"
+            assert next(p for p in dq_alice["players"] if p["username"] == "bob")["disqualified"] is True
+
+            # Bob reconnects -> room_state reflects disqualified=True and moves are rejected
+            with client.websocket_connect(f"/ws/{code}?username=bob") as ws_bob_re:
+                ws_bob_re.send_json({"type": "auth", "token": bob_token})
+                re_state = ws_bob_re.receive_json()
+                assert re_state["type"] == "room_state"
+                assert next(p for p in re_state["players"] if p["username"] == "bob")["disqualified"] is True
+                assert ws_alice.receive_json()["type"] == "player_reconnected"
+
+                ws_bob_re.send_json({"type": "move", "title": "Alpha"})
+                move_err = ws_bob_re.receive_json()
                 assert move_err["type"] == "error"
                 assert move_err["code"] == "wrong_state"
 
@@ -393,7 +424,7 @@ def test_websocket_tab_switch_disqualification() -> None:
                 ws_alice.send_json({"type": "move", "title": "Gamma"})
                 assert ws_alice.receive_json()["type"] == "move_accepted"
                 assert ws_alice.receive_json()["type"] == "player_progress"
-                assert ws_bob.receive_json()["type"] == "player_progress"
+                assert ws_bob_re.receive_json()["type"] == "player_progress"
                 go = ws_alice.receive_json()
                 assert go["type"] == "game_over"
                 assert go["winner"] == "alice"
@@ -634,6 +665,119 @@ def test_websocket_race_timeout_ends_match_with_no_winner(monkeypatch) -> None:
                 ws_alice.send_json({"type": "play_again"})
                 assert ws_alice.receive_json()["state"] == "LOBBY"
                 assert ws_bob.receive_json()["state"] == "LOBBY"
+
+
+@pytest.mark.anyio
+async def test_http_rate_limits_and_proxy_ip_trust(monkeypatch) -> None:
+    monkeypatch.setattr(main_mod, "ROOM_CREATE_RATE_LIMIT", 2)
+    monkeypatch.setattr(main_mod, "SEARCH_RATE_LIMIT", 3)
+    monkeypatch.setattr(main_mod, "RATE_LIMIT_WINDOW_SECONDS", 60.0)
+    monkeypatch.delenv("RENDER", raising=False)
+
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = MockWikiClient()
+    wiki.add_article("Alpha", ["Beta"])
+    wiki.search_map["Alp"] = ["Alpha"]
+    app = create_app(room_manager=rm, wiki_client=wiki, rate_limit_clock=clock)
+
+    async with app.router.lifespan_context(app):
+        # 1. Local tunnel (127.0.0.1) trusts valid CF-Connecting-IP per client
+        tunnel_transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))
+        async with httpx.AsyncClient(transport=tunnel_transport, base_url="http://test") as client:
+            assert (await client.post("/api/rooms", headers={"CF-Connecting-IP": "203.0.113.10"})).status_code == 201
+            assert (await client.post("/api/rooms", headers={"CF-Connecting-IP": "203.0.113.10"})).status_code == 201
+            blocked = await client.post("/api/rooms", headers={"CF-Connecting-IP": "203.0.113.10"})
+            assert blocked.status_code == 429
+            assert int(blocked.headers["Retry-After"]) >= 1
+
+            # Different CF-Connecting-IP through the same local tunnel still succeeds
+            assert (await client.post("/api/rooms", headers={"CF-Connecting-IP": "203.0.113.20"})).status_code == 201
+
+            # Invalid CF-Connecting-IP falls back cleanly to 127.0.0.1
+            assert (await client.post("/api/rooms", headers={"CF-Connecting-IP": "not-an-ip"})).status_code == 201
+            assert (await client.post("/api/rooms", headers={"CF-Connecting-IP": "not-an-ip"})).status_code == 201
+            assert (await client.post("/api/rooms", headers={"CF-Connecting-IP": "not-an-ip"})).status_code == 429
+
+        # 2. Direct non-tunnel peer ignores spoofed CF-Connecting-IP and X-Forwarded-For
+        direct_transport = httpx.ASGITransport(app=app, client=("198.51.100.5", 50001))
+        async with httpx.AsyncClient(transport=direct_transport, base_url="http://test") as client:
+            assert (
+                await client.post(
+                    "/api/rooms",
+                    headers={"CF-Connecting-IP": "10.1.1.1", "X-Forwarded-For": "10.2.2.2"},
+                )
+            ).status_code == 201
+            assert (
+                await client.post(
+                    "/api/rooms",
+                    headers={"CF-Connecting-IP": "10.1.1.2", "X-Forwarded-For": "10.2.2.3"},
+                )
+            ).status_code == 201
+            spoof_blocked = await client.post(
+                "/api/rooms",
+                headers={"CF-Connecting-IP": "10.1.1.3", "X-Forwarded-For": "10.2.2.4"},
+            )
+            assert spoof_blocked.status_code == 429
+
+        # 3. Render proxy (RENDER=true) resolves leftmost valid X-Forwarded-For and ignores non-tunnel CF-Connecting-IP
+        monkeypatch.setenv("RENDER", "true")
+        render_transport = httpx.ASGITransport(app=app, client=("10.20.30.40", 50002))
+        async with httpx.AsyncClient(transport=render_transport, base_url="http://test") as client:
+            assert (
+                await client.get(
+                    "/api/wiki/search",
+                    params={"q": "Alp"},
+                    headers={
+                        "X-Forwarded-For": "198.51.100.77, 10.20.30.1",
+                        "CF-Connecting-IP": "203.0.113.99",
+                    },
+                )
+            ).status_code == 200
+            assert (
+                await client.get(
+                    "/api/wiki/search",
+                    params={"q": "Alp"},
+                    headers={
+                        "X-Forwarded-For": "198.51.100.77, 10.20.30.1",
+                        "CF-Connecting-IP": "203.0.113.100",
+                    },
+                )
+            ).status_code == 200
+            assert (
+                await client.get(
+                    "/api/wiki/search",
+                    params={"q": "Alp"},
+                    headers={"X-Forwarded-For": "198.51.100.77, 10.20.30.1"},
+                )
+            ).status_code == 200
+            search_blocked = await client.get(
+                "/api/wiki/search",
+                params={"q": "Alp"},
+                headers={"X-Forwarded-For": "198.51.100.77, 10.20.30.1"},
+            )
+            assert search_blocked.status_code == 429
+            assert int(search_blocked.headers["Retry-After"]) >= 1
+
+            # Different visitor IP behind Render still allowed
+            assert (
+                await client.get(
+                    "/api/wiki/search",
+                    params={"q": "Alp"},
+                    headers={"X-Forwarded-For": "198.51.100.88, 10.20.30.1"},
+                )
+            ).status_code == 200
+
+            # Advancing clock past window resets quota
+            clock.advance(61.0)
+            assert (
+                await client.get(
+                    "/api/wiki/search",
+                    params={"q": "Alp"},
+                    headers={"X-Forwarded-For": "198.51.100.77, 10.20.30.1"},
+                )
+            ).status_code == 200
+
 
 
 

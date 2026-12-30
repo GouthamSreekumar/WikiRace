@@ -97,6 +97,13 @@ async def test_collapsibles_and_toc_in_real_browser() -> None:
             except Exception:
                 await asyncio.sleep(0.15)
 
+        root_resp = httpx.get(f"http://127.0.0.1:{server_port}/", timeout=2.0)
+        csp = root_resp.headers.get("Content-Security-Policy", "")
+        assert "script-src 'self'" in csp
+        assert "object-src 'none'" in csp
+        assert "ws: wss:" in csp
+        assert "*.wikimedia.org" in csp
+
         browser_proc = subprocess.Popen(
             [
                 browser_bin,
@@ -144,6 +151,9 @@ async def test_collapsibles_and_toc_in_real_browser() -> None:
                     <div class="infobox"><h2>Ignored Infobox Heading</h2></div>
                     <table><tr><td><h3>Ignored Table Heading</h3></td></tr></table>
                     <div class="navbox">
+                      <style data-mw-deduplicate="TemplateStyles:dom">
+                        .navbox-title { background-color: rgb(204, 204, 255); }
+                      </style>
                       <table class="mw-collapsible autocollapse navbox-inner">
                         <tr><th class="navbox-title">Nav1 <h2>Ignored Navbox Heading</h2></th></tr>
                         <tr><td>Row1
@@ -155,6 +165,9 @@ async def test_collapsibles_and_toc_in_real_browser() -> None:
                       </table>
                     </div>
                     <div class="navbox">
+                      <style data-mw-deduplicate="TemplateStyles:dom">
+                        .navbox-title { background-color: rgb(204, 204, 255); }
+                      </style>
                       <table class="mw-collapsible autocollapse navbox-inner">
                         <tr><th class="navbox-title">Nav2</th></tr>
                         <tr><td>Row2</td></tr>
@@ -169,6 +182,10 @@ async def test_collapsibles_and_toc_in_real_browser() -> None:
                     <h2 id="Dup">History</h2>
                     <h2 id="Empty">   </h2>
                   `;
+                  const cspViolations = [];
+                  document.addEventListener('securitypolicyviolation', (e) => {
+                    cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+                  });
                   const srcdoc = window.__WikiRaceDOM.buildArticleSrcdoc({
                     title: 'Test',
                     html,
@@ -179,6 +196,9 @@ async def test_collapsibles_and_toc_in_real_browser() -> None:
                       const doc = frame.contentDocument;
                       window.__WikiRaceDOM.initCollapsibles(doc, frame);
                       window.__WikiRaceDOM.buildToc(doc);
+                      const navTitleBg = frame.contentWindow
+                        .getComputedStyle(doc.querySelector('.navbox-title'))
+                        .backgroundColor;
 
                       const nav1 = doc.querySelectorAll('table.navbox-inner')[0];
                       const innerNav = doc.querySelector('table.navbox-subgroup');
@@ -224,6 +244,8 @@ async def test_collapsibles_and_toc_in_real_browser() -> None:
                           tocItems,
                           sidebarHiddenWith3,
                           sidebarHiddenWith2,
+                          navTitleBg,
+                          cspViolations,
                         });
                       };
                       frame.srcdoc = window.__WikiRaceDOM.buildArticleSrcdoc({
@@ -248,6 +270,8 @@ async def test_collapsibles_and_toc_in_real_browser() -> None:
             assert res["divAfterExpand"] is False
             assert res["sidebarHiddenWith3"] is False
             assert res["sidebarHiddenWith2"] is True
+            assert res["navTitleBg"] == "rgb(204, 204, 255)"
+            assert res["cspViolations"] == []
             assert res["tocItems"] == [
                 {"id": "__top__", "text": "(Top)", "isH3": False},
                 {"id": "Dup", "text": "History", "isH3": False},

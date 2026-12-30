@@ -6,7 +6,7 @@ WikiRace is a real-time multiplayer Wikipedia speedrun web application. Up to 8 
 
 ## 1. Tech Stack
 
-- **Backend**: Python 3.11+, FastAPI (`>=0.115.0`), Uvicorn (`>=0.32.0`) with native WebSockets (`--ws websockets --ws-per-message-deflate true`), Pydantic v2 (`>=2.9.0`), `httpx[http2]` (`>=0.27.0`), `lxml` (`>=5.0.0`).
+- **Backend**: Python 3.11+, FastAPI (`>=0.115.0`), Uvicorn (`>=0.32.0`) with native WebSockets (`--ws websockets --ws-per-message-deflate true`), Pydantic v2 (`>=2.9.0`), `httpx[http2]` (`>=0.27.0`), `lxml` (`>=5.0.0`), `tinycss2` (`>=1.3.0`).
 - **Frontend**: Vanilla HTML/CSS/JavaScript ([static/index.html](static/index.html), [static/style.css](static/style.css), [static/app.js](static/app.js)) — no frontend build step or framework dependencies. Assets are minified and SHA-256 content-hashed in memory by `app/main.py` at server startup.
 - **External Data Source**: English Wikipedia REST HTML (`https://en.wikipedia.org/api/rest_v1/page/html/{slug}`), REST Summary (`https://en.wikipedia.org/api/rest_v1/page/summary/{slug}`), Action API (`https://en.wikipedia.org/w/api.php` for `opensearch`, page metadata/disambiguation checks, incoming backlinks, and random pages), and Wikipedia Vector article CSS bundles.
 - **Testing**: `pytest` (`>=8.0.0`), `anyio`, FastAPI `TestClient`, headless Chrome/Edge CDP browser test (`tests/test_dom.py`), and load/payload benchmark (`scripts/load_test.py`).
@@ -104,14 +104,14 @@ When the target article (`slot="end"`) is chosen or re-rolled, `RoomManager.upda
 ### 4.3 Authoritative Anti-Cheat & Sanitization (`app/wiki.py`)
 - **Strict Link Verification & Back Move**: For forward clicks (`{"type": "move", "title": "..."}`), the server checks `room.state == RUNNING`, ensures the player is active, not `quit`, not `disqualified`, and not `finished`, verifies the target does not use any prefix in `NON_MAIN_NAMESPACES` (`File`, `Category`, `Special`, `Help`, `Wikipedia`, `Template`, `Portal`, `Talk`, etc.), and confirms the normalized title exists in `current_links` — the `frozenset[str]` extracted exclusively from surviving `a[data-wiki-title]` elements produced by `sanitize_article_document`. Each player maintains a separate `nav_stack` (`list[str]`) alongside chronological `path` history: sending `{"type": "back"}` (via `#btn-back-article`) pops `nav_stack`, restores the previous article and its outgoing link set, increments `clicks` by `1`, and appends the revisited article to `path` so end-of-race results preserve the full route.
 - **Single-Winner Concurrency Guarantee**: `process_move` and `process_back` validate state under `room.lock`, perform network/HTML work outside the lock, and re-acquire `room.lock` to verify `room.state == RUNNING` and active-page/stack consistency before committing atomically. Simultaneous winning moves yield exactly one winner.
-- **HTML Sanitization (`lxml`)**:
+- **HTML & CSS Sanitization (`lxml` + `tinycss2`)**:
   - Drops dangerous tags (`DECOMPOSE_TAGS`: `script`, `iframe`, `form`, `svg`, `audio`, `video`, etc.) and edit markers (`mw-editsection`, `mw-empty-elt`).
   - Unwraps unknown tags while keeping text; filters attributes against `GLOBAL_ALLOWED_ATTRS` and `TAG_ALLOWED_ATTRS`.
-  - Strips `@import`, `javascript:`, `expression()`, `</style`, `url(...)`, and `behavior`/`-moz-binding` from `<style>` and inline `style` attributes, while preserving Parsoid TemplateStyles (`mw-deduplicated-inline-style`) and navbox layout styles.
+  - Parses `<style>` blocks (`tinycss2.parse_stylesheet`) and inline `style` attributes (`tinycss2.parse_declaration_list`), blocking `@import`, `url(...)` (including CSS-escaped forms like `\75rl(...)`), `expression(...)`, `behavior`, `-moz-binding`, `javascript:`/`vbscript:`, and parse errors while preserving safe Wikipedia table, navbox, `@media`/`@supports`, and Parsoid TemplateStyles rules.
   - Rewrites valid Wikipedia article links to `href="#w"` + `data-wiki-title="..."`, preserves same-page `#anchor` links, disables external/redlink anchors, upgrades image URLs (`src`/`srcset`) to HTTPS, and marks infobox/lead images `loading="eager"` with remaining images `loading="lazy"`.
-- **Zero-Trust Sandbox Rendering (`static/app.js`)**:
-  - Articles render inside `<iframe id="article-frame" sandbox="allow-same-origin" scrolling="no">` (scripts blocked).
-  - Across moves, `#article-frame` swaps `#mw-article-root` and TemplateStyles inside the existing `contentDocument` in place when stylesheets match, avoiding a full `srcdoc` reload.
+- **Content Security Policy & Zero-Trust Sandbox Rendering (`app/main.py`, `static/app.js`)**:
+  - Every HTTP response carries a strict `Content-Security-Policy` header (`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://en.wikipedia.org; img-src 'self' https://*.wikimedia.org https://*.wikipedia.org data:; font-src 'self' https://*.wikimedia.org https://*.wikipedia.org data:; connect-src 'self' ws: wss:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`).
+  - Articles render inside `<iframe id="article-frame" sandbox="allow-same-origin" scrolling="no">` (scripts blocked). Across moves, `#article-frame` swaps `#mw-article-root` and TemplateStyles inside the existing `contentDocument` in place when stylesheets match.
   - Supports `[hide]`/`[show]` collapsible tables/divs (including `autocollapse` and nested subgroups), auto-generated desktop sticky TOC + mobile TOC drawer (`h2`/`h3` outside infoboxes/navboxes/tables), and back-button navigation trapping (`pushRaceHistoryGuard`).
 
 ### 4.4 Hover / Touch Prefetching
@@ -122,10 +122,10 @@ When the target article (`slot="end"`) is chosen or re-rolled, `RoomManager.upda
 ### 4.5 Tab-Switch Disqualification Rule
 - **Host Configuration**: In `LOBBY`, the host can toggle `#toggle-tab-disqualify` ("No tab switching"), sending `{"type": "set_tab_rule", "enabled": bool}`. Non-hosts see the setting read-only in `#ro-tab-rule`; during a race, `#race-tab-rule-pill` displays when active.
 - **Detection & Enforcement**:
-  - When enabled during `RUNNING`, `static/app.js` listens to `document` `visibilitychange` (chosen over `window.blur` so clicking inside the same-page `#article-frame` iframe does not trigger a false positive).
-  - When `document.visibilityState === "hidden"`, the client locks `#article-frame`, reveals `#disqualified-overlay` (`"Tab mariyavan avide pothi iruno"`) and `#disqualified-banner`, and sends `{"type": "tab_switched"}`.
-  - Server-side `RoomManager.disqualify_player` marks `player.disqualified = True` (only when `RUNNING` and `disqualify_on_tab_switch` is `True`), broadcasts `player_disqualified`, blocks further `move` (`ErrorCode.WRONG_STATE`) and `prefetch` requests, and transitions the room to `FINISHED` (`FinishReason.ABANDONED`) if zero connected non-disqualified players remain.
-  - `start_race` and `play_again` reset `player.disqualified = False` for new rounds.
+  - When enabled during `RUNNING`, `static/app.js` listens to `document` `visibilitychange` (chosen over `window.blur` so clicking inside the same-page `#article-frame` iframe does not trigger a false positive) and reports `{"type": "tab_hidden"}` and `{"type": "tab_visible"}`.
+  - Server-side, `mark_tab_hidden` records `player.tab_hidden_at` and starts a `TAB_SWITCH_GRACE_SECONDS` (`3.0s`) grace timer (`player.tab_dq_task`). Returning within 3 seconds (`tab_visible` -> `mark_tab_visible`) cancels the timer cleanly; disconnecting while hidden does **not** cancel that timer.
+  - After 3 seconds hidden, `disqualify_player` marks `player.disqualified = True`, broadcasts `player_disqualified` (the client then locks `#article-frame` and reveals `#disqualified-overlay` + `#disqualified-banner`), blocks further `move`/`back`/`prefetch` requests, and transitions the room to `FINISHED` (`FinishReason.ABANDONED`) if zero connected non-disqualified players remain.
+  - `start_race` and `play_again` reset `player.disqualified = False` and `player.tab_hidden_at = None` for new rounds.
 
 ---
 
@@ -137,9 +137,9 @@ When the target article (`slot="end"`) is chosen or re-rolled, `RoomManager.upda
 |---|---|
 | `GET /` | Serves `index.html` (`Cache-Control: no-cache`) referencing content-hashed `/static/style.<hash>.css` and `/static/app.<hash>.js`. |
 | `GET /health` | Returns `{"status": "ok"}` (no Wikipedia dependency). |
-| `POST /api/rooms` | `201 Created` -> `{"code": "<6-char>"}`. |
+| `POST /api/rooms` | `201 Created` -> `{"code": "<6-char>"}` (per-IP rate limit: `ROOM_CREATE_RATE_LIMIT`, HTTP `429` with `Retry-After` on overflow). |
 | `GET /api/rooms/{room_code}` | `200` -> `RoomExistsResponse` (`code`, `state`, `player_count`, `max_players`), or `404`. |
-| `GET /api/wiki/search?q=...` | `200` -> `WikiSearchResponse` (`query`, `results`), or `502` on upstream failure. |
+| `GET /api/wiki/search?q=...` | `200` -> `WikiSearchResponse` (`query`, `results`), `429` if rate-limited (`SEARCH_RATE_LIMIT`), or `502` on upstream failure. |
 | `GET /static/{asset_name}` | Serves immutable hashed JS/CSS bundles, daily self-hosted Wikipedia stylesheet (`/static/wiki-styles.<hash>.css`), or static files. |
 | `GET /debug/stats` | Requires `DEBUG_STATS_TOKEN` (via `Authorization: Bearer <token>` or `?token=...`; returns `404` if unset, `403` if invalid). Exposes cache stats, loop lag, RSS memory, and recent move timings. |
 
@@ -157,7 +157,8 @@ Connect at: `ws(s)://<host>/ws/{room_code}?username={username}`
 - `{"type": "move", "title": "..."}` — Validated link click (`min_length=1, max_length=300`).
 - `{"type": "back"}` — Step back one page on the player's `nav_stack` (restores previous page's valid links, counts `+1` click, preserves full route in `path`).
 - `{"type": "prefetch", "title": "..."}` — Silent hover/touch warm-cache hint.
-- `{"type": "tab_switched"}` — Client notification on `visibilitychange` (`hidden`) while tab rule is enabled.
+- `{"type": "tab_hidden"}` / `{"type": "tab_switched"}` — Client notification on `visibilitychange` (`hidden`) while tab rule is enabled; starts the 3-second disqualification grace timer.
+- `{"type": "tab_visible"}` — Client notification on `visibilitychange` (`visible`); cancels pending disqualification if within `TAB_SWITCH_GRACE_SECONDS`.
 - `{"type": "leave_room"}` — Permanently leave room and close socket (`1000`).
 - `{"type": "play_again"}` — Host resets `FINISHED` room to `LOBBY` (dropping `quit` and `permanently_removed` players).
 
@@ -182,7 +183,7 @@ Connect at: `ws(s)://<host>/ws/{room_code}?username={username}`
 - **Metadata Caches (`TTLLRUCache`)**: Separate 1,000-entry TTL/LRU caches for redirect resolution, incoming backlink counts, and REST `TargetSummary` metadata.
 - **Single-Flight Deduplication & Priority Pooling**: Concurrent fetches for the same article share a single `asyncio.Future` (`_in_flight`), while `PrioritySemaphore` (`DEFAULT_WIKI_CONCURRENCY = 6`) gives `priority=True` real clicks precedence over `priority=False` prefetches. CPU-heavy `lxml` parsing/sanitization runs off the event loop via `asyncio.to_thread`.
 - **Self-Hosted Wikipedia CSS**: `_wiki_stylesheet_loop` fetches Wikipedia's Vector stylesheet bundle on startup and refreshes every 24h (`WIKI_CSS_REFRESH_SECONDS = 86400.0`), serving it locally under immutable caching headers.
-- **Transport Compression & Instrumentation**: `GZipMiddleware(minimum_size=500)` on HTTP, WebSocket `permessage-deflate`, `Server-Timing` HTTP response headers, and `EventLoopLagMonitor` (sampling every 50 ms) exposed via `/debug/stats`.
+- **Transport Compression, Rate Limiting & Instrumentation**: `GZipMiddleware(minimum_size=500)` on HTTP, WebSocket `permessage-deflate`, `SlidingWindowRateLimiter` on `POST /api/rooms` and `GET /api/wiki/search` (trusting `CF-Connecting-IP` strictly when the TCP peer is loopback `127.0.0.1` / `::1` for the local `cloudflared` tunnel, and trusting `X-Forwarded-For` when `RENDER` is truthy), `Server-Timing` HTTP response headers, and `EventLoopLagMonitor` (sampling every 50 ms) exposed via `/debug/stats`.
 
 ---
 
@@ -191,6 +192,12 @@ Connect at: `ws(s)://<host>/ws/{room_code}?username={username}`
 | Variable | Default | Purpose |
 |---|---|---|
 | `RACE_TIME_LIMIT_SECONDS` | `600` (10 minutes) | Maximum duration of a running race before ending with `FinishReason.TIMEOUT`. |
+| `TAB_SWITCH_GRACE_SECONDS` | `3.0` | Grace window in seconds before a hidden tab causes disqualification. |
+| `WIKI_CONTACT` | `contact@wikirace.local` | Contact address embedded in `WikiClient`'s `User-Agent` header when unset on the injected `httpx` client. |
+| `ROOM_CREATE_RATE_LIMIT` | `10` | Maximum `POST /api/rooms` requests per IP within `RATE_LIMIT_WINDOW_SECONDS`. |
+| `SEARCH_RATE_LIMIT` | `30` | Maximum `GET /api/wiki/search` requests per IP within `RATE_LIMIT_WINDOW_SECONDS`. |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding window size in seconds for HTTP per-IP rate limiting. |
+| `RENDER` | *(set on Render)* | When truthy (`1`/`true`/`yes`), `get_client_ip` resolves the leftmost valid IP from `X-Forwarded-For`. |
 | `ARTICLE_CACHE_MAX_BYTES` | `157286400` (150 MiB) | Maximum memory budget for compressed cached Wikipedia articles. |
 | `ARTICLE_CACHE_TTL_SECONDS` | `21600` (6 hours) | TTL for article, redirect, backlink, and summary caches. |
 | `DEBUG_STATS_TOKEN` | *(unset)* | Enables `GET /debug/stats` when non-empty; matched with `hmac.compare_digest`. |

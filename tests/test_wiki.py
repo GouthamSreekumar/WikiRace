@@ -357,3 +357,92 @@ async def test_get_article_summary_caches_and_fails_gracefully() -> None:
         # Missing/error summary returns None instead of raising
         assert await client.get_article_summary("Does_Not_Exist") is None
 
+
+@pytest.mark.anyio
+async def test_user_agent_configurable_and_injected_when_missing(monkeypatch) -> None:
+    seen_uas: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_uas.append(request.headers.get("user-agent", ""))
+        return httpx.Response(200, json=["Alp", ["Alpha"]])
+
+    transport = httpx.MockTransport(handler)
+
+    # 1. Default httpx client gets WikiRace User-Agent with WIKI_CONTACT env var
+    monkeypatch.setenv("WIKI_CONTACT", "team@wikirace.test")
+    async with httpx.AsyncClient(transport=transport) as http_default:
+        wc = WikiClient(http_client=http_default)
+        assert "WikiRace/1.0" in http_default.headers["user-agent"]
+        assert "team@wikirace.test" in http_default.headers["user-agent"]
+        await wc.search_articles("Alp")
+
+    # 2. Explicit empty User-Agent header gets populated with configured contact arg
+    async with httpx.AsyncClient(transport=transport, headers={"User-Agent": ""}) as http_empty:
+        wc2 = WikiClient(http_client=http_empty, contact="custom@example.org")
+        assert "custom@example.org" in http_empty.headers["user-agent"]
+        await wc2.search_articles("Alp")
+
+    # 3. Existing non-default User-Agent is preserved
+    async with httpx.AsyncClient(transport=transport, headers={"User-Agent": "MyCustomAgent/9.0"}) as http_custom:
+        wc3 = WikiClient(http_client=http_custom, contact="ignored@example.org")
+        assert http_custom.headers["user-agent"] == "MyCustomAgent/9.0"
+        await wc3.search_articles("Alp")
+
+    assert seen_uas == [
+        "WikiRace/1.0 (https://github.com/GouthamSreekumar/WikiRace; team@wikirace.test)",
+        "WikiRace/1.0 (https://github.com/GouthamSreekumar/WikiRace; custom@example.org)",
+        "MyCustomAgent/9.0",
+    ]
+
+
+def test_css_sanitizer_blocks_escaped_urls_and_imports_via_tinycss2() -> None:
+    raw_html = r"""
+    <html>
+      <body>
+        <style data-mw-deduplicate="TemplateStyles:r999">
+          @\69mport "https://evil.example/escaped.css";
+          @IMPORT url(https://evil.example/plain.css);
+          .navbox {
+            border: 1px solid #a2a9b1;
+            background-color: #ccccff;
+            background-image: \75rl(https://evil.example/track.png);
+            width: u\72 l("javascript:alert(1)");
+            color: expres\73ion(alert(1));
+            -moz-b\69nding: url(https://evil.example/xbl);
+          }
+          @media (max-width: 680px) {
+            .navbox-inner { width: 100%; background: /*comment*/url(https://evil.example/c.png); }
+          }
+        </style>
+        <div class="navbox" style="padding: 3px; text-align: center; background: \75 rl(https://evil.example/inline.png); behavior: url(evil.htc); color: #202122">
+          <table class="wikitable" style="border-collapse: collapse; width: 100%">
+            <tr><th><a href="./Valid_Page">Valid Page</a></th></tr>
+          </table>
+        </div>
+      </body>
+    </html>
+    """
+    _, sanitized, links, _ = sanitize_article_document(raw_html, fallback_title="CssTest")
+
+    lowered = sanitized.lower()
+    assert "evil.example" not in lowered
+    assert "@import" not in lowered
+    assert "import" not in lowered
+    assert "url(" not in lowered
+    assert r"\75" not in lowered
+    assert "expression" not in lowered
+    assert "behavior" not in lowered
+    assert "-moz-binding" not in lowered
+
+    # Legitimate Wikipedia table and navbox styles survive
+    assert "border: 1px solid #a2a9b1" in sanitized
+    assert "background-color: #ccccff" in sanitized
+    assert "@media (max-width: 680px)" in sanitized
+    assert "width: 100%" in sanitized
+    assert "padding: 3px" in sanitized
+    assert "text-align: center" in sanitized
+    assert "color: #202122" in sanitized
+    assert "border-collapse: collapse" in sanitized
+    assert links == frozenset({"Valid Page"})
+
+

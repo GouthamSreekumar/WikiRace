@@ -7,8 +7,7 @@ $uvicornArgs = @(
     "--port", "8005",
     "--workers", "1",
     "--ws", "websockets",
-    "--ws-per-message-deflate", "true",
-    "--proxy-headers"
+    "--ws-per-message-deflate", "true"
 )
 
 Write-Host "Starting WikiRace server on http://127.0.0.1:8005 ..." -ForegroundColor Cyan

@@ -46,6 +46,7 @@ EMPTY_ROOM_TTL_SECONDS = 600.0
 FINISHED_ROOM_TTL_SECONDS = 1800.0
 COUNTDOWN_SECONDS = 3.0
 RACE_TIME_LIMIT_SECONDS = float(os.environ.get("RACE_TIME_LIMIT_SECONDS", "600"))
+TAB_SWITCH_GRACE_SECONDS = float(os.environ.get("TAB_SWITCH_GRACE_SECONDS", "3.0"))
 ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 ROOM_CODE_LENGTH = 6
 MAX_USERNAME_LENGTH = 24
@@ -132,13 +133,22 @@ class RoomManager:
             if task is not asyncio.current_task():
                 task.cancel()
 
+    @classmethod
+    def _cancel_room_tasks(cls, room: Room) -> None:
+        """Cancel countdown, race-timeout, and per-player tab grace tasks for a room."""
+        cls._cancel_task(room.countdown_task)
+        cls._cancel_task(room.timeout_task)
+        room.countdown_task = None
+        room.timeout_task = None
+        for p in room.players.values():
+            cls._cancel_task(p.tab_dq_task)
+            p.tab_dq_task = None
+            p.tab_hidden_at = None
+
     def cancel_all_tasks(self) -> None:
-        """Cancel all countdown and race-timeout tasks across all rooms on shutdown."""
+        """Cancel all countdown, timeout, and tab-grace tasks across all rooms on shutdown."""
         for room in list(self.rooms.values()):
-            self._cancel_task(room.countdown_task)
-            self._cancel_task(room.timeout_task)
-            room.countdown_task = None
-            room.timeout_task = None
+            self._cancel_room_tasks(room)
 
     @staticmethod
     def active_players(room: Room) -> list[Player]:
@@ -463,10 +473,7 @@ class RoomManager:
             if not connected:
                 room.empty_since = now
                 if room.state in (RoomState.COUNTDOWN, RoomState.RUNNING):
-                    self._cancel_task(room.countdown_task)
-                    self._cancel_task(room.timeout_task)
-                    room.countdown_task = None
-                    room.timeout_task = None
+                    self._cancel_room_tasks(room)
                     room.countdown_start_at = None
                     room.state = RoomState.FINISHED
                     room.finish_reason = FinishReason.ABANDONED
@@ -491,6 +498,9 @@ class RoomManager:
                 return room, False, False
 
             now = self._now()
+            self._cancel_task(player.tab_dq_task)
+            player.tab_dq_task = None
+            player.tab_hidden_at = None
             if room.state in (RoomState.LOBBY, RoomState.FINISHED):
                 del room.players[username]
             else:
@@ -512,10 +522,7 @@ class RoomManager:
             if not connected:
                 room.empty_since = now
                 if room.state in (RoomState.COUNTDOWN, RoomState.RUNNING):
-                    self._cancel_task(room.countdown_task)
-                    self._cancel_task(room.timeout_task)
-                    room.countdown_task = None
-                    room.timeout_task = None
+                    self._cancel_room_tasks(room)
                     room.countdown_start_at = None
                     room.state = RoomState.FINISHED
                     room.finish_reason = FinishReason.ABANDONED
@@ -708,6 +715,9 @@ class RoomManager:
                 player.clicks = 0
                 player.finished = False
                 player.disqualified = False
+                self._cancel_task(player.tab_dq_task)
+                player.tab_dq_task = None
+                player.tab_hidden_at = None
             return room, start_article
 
     async def set_tab_rule(self, code: str, username: str, enabled: bool) -> Room:
@@ -723,7 +733,76 @@ class RoomManager:
             room.disqualify_on_tab_switch = enabled
             return room
 
-    async def disqualify_player(self, code: str, username: str) -> tuple[Room | None, bool, bool]:
+    async def mark_tab_hidden(self, code: str, username: str) -> tuple[Room | None, float | None]:
+        """Record when a player's tab became hidden; return (room, hidden_at) if timer should start."""
+        room = self.get_room(code)
+        if room is None:
+            return None, None
+
+        async with room.lock:
+            if room.state != RoomState.RUNNING or not room.disqualify_on_tab_switch:
+                return room, None
+            player = room.players.get(username)
+            if (
+                player is None
+                or player.permanently_removed
+                or player.quit
+                or player.finished
+                or player.disqualified
+            ):
+                return room, None
+            if player.tab_hidden_at is not None:
+                return room, None
+            player.tab_hidden_at = self._now()
+            return room, player.tab_hidden_at
+
+    async def mark_tab_visible(
+        self, code: str, username: str
+    ) -> tuple[Room | None, bool, float | None]:
+        """Clear pending tab-switch grace if returned within TAB_SWITCH_GRACE_SECONDS.
+
+        Returns (room, should_disqualify_now, hidden_at).
+        """
+        room = self.get_room(code)
+        if room is None:
+            return None, False, None
+
+        async with room.lock:
+            player = room.players.get(username)
+            if player is None:
+                return room, False, None
+            if (
+                room.state != RoomState.RUNNING
+                or not room.disqualify_on_tab_switch
+                or player.permanently_removed
+                or player.quit
+                or player.finished
+                or player.disqualified
+            ):
+                self._cancel_task(player.tab_dq_task)
+                player.tab_dq_task = None
+                player.tab_hidden_at = None
+                return room, False, None
+
+            hidden_at = player.tab_hidden_at
+            if hidden_at is None:
+                return room, False, None
+
+            if (self._now() - hidden_at) >= TAB_SWITCH_GRACE_SECONDS:
+                return room, True, hidden_at
+
+            self._cancel_task(player.tab_dq_task)
+            player.tab_dq_task = None
+            player.tab_hidden_at = None
+            return room, False, None
+
+    async def disqualify_player(
+        self,
+        code: str,
+        username: str,
+        expected_hidden_at: float | None = None,
+        force_now: float | None = None,
+    ) -> tuple[Room | None, bool, bool]:
         """Disqualify a player who switched tabs during RUNNING when the rule is enabled.
 
         Returns (room, newly_disqualified, game_abandoned).
@@ -745,6 +824,16 @@ class RoomManager:
             ):
                 return room, False, False
 
+            if expected_hidden_at is not None:
+                if player.tab_hidden_at != expected_hidden_at:
+                    return room, False, False
+                now = force_now if force_now is not None else self._now()
+                if (now - expected_hidden_at) < TAB_SWITCH_GRACE_SECONDS:
+                    return room, False, False
+
+            self._cancel_task(player.tab_dq_task)
+            player.tab_dq_task = None
+            player.tab_hidden_at = None
             player.disqualified = True
             player.finished = False
 
@@ -753,8 +842,7 @@ class RoomManager:
             ]
             game_abandoned = False
             if not eligible_connected:
-                self._cancel_task(room.timeout_task)
-                room.timeout_task = None
+                self._cancel_room_tasks(room)
                 room.state = RoomState.FINISHED
                 room.finish_reason = FinishReason.ABANDONED
                 room.winner = None
@@ -879,8 +967,7 @@ class RoomManager:
 
             won = bool(room.end and next_article.canonical_title == room.end.title)
             if won:
-                self._cancel_task(room.timeout_task)
-                room.timeout_task = None
+                self._cancel_room_tasks(room)
                 player.finished = True
                 room.winner = player.username
                 room.finish_reason = FinishReason.WINNER
@@ -1005,10 +1092,7 @@ class RoomManager:
                 player.disqualified = False
                 player.in_flight_prefetches = 0
 
-            self._cancel_task(room.countdown_task)
-            self._cancel_task(room.timeout_task)
-            room.countdown_task = None
-            room.timeout_task = None
+            self._cancel_room_tasks(room)
             room.state = RoomState.LOBBY
             room.started_at = None
             room.countdown_start_at = None
@@ -1034,8 +1118,7 @@ class RoomManager:
             now = force_now if force_now is not None else self._now()
             if (now - room.started_at) < RACE_TIME_LIMIT_SECONDS:
                 return None
-            self._cancel_task(room.timeout_task)
-            room.timeout_task = None
+            self._cancel_room_tasks(room)
             room.state = RoomState.FINISHED
             room.finish_reason = FinishReason.TIMEOUT
             room.winner = None
@@ -1053,8 +1136,7 @@ class RoomManager:
                     and room.started_at is not None
                     and (now - room.started_at) >= RACE_TIME_LIMIT_SECONDS
                 ):
-                    self._cancel_task(room.timeout_task)
-                    room.timeout_task = None
+                    self._cancel_room_tasks(room)
                     room.state = RoomState.FINISHED
                     room.finish_reason = FinishReason.TIMEOUT
                     room.winner = None
@@ -1184,8 +1266,7 @@ class RoomManager:
                     and room.started_at is not None
                     and (now - room.started_at) >= RACE_TIME_LIMIT_SECONDS
                 ):
-                    self._cancel_task(room.timeout_task)
-                    room.timeout_task = None
+                    self._cancel_room_tasks(room)
                     room.state = RoomState.FINISHED
                     room.finish_reason = FinishReason.TIMEOUT
                     room.winner = None
@@ -1195,16 +1276,14 @@ class RoomManager:
                     room.empty_since is not None
                     and (now - room.empty_since) >= EMPTY_ROOM_TTL_SECONDS
                 ):
-                    self._cancel_task(room.countdown_task)
-                    self._cancel_task(room.timeout_task)
+                    self._cancel_room_tasks(room)
                     rooms_to_delete.append(code)
                 elif (
                     room.state == RoomState.FINISHED
                     and room.finished_at is not None
                     and (now - room.finished_at) >= FINISHED_ROOM_TTL_SECONDS
                 ):
-                    self._cancel_task(room.countdown_task)
-                    self._cancel_task(room.timeout_task)
+                    self._cancel_room_tasks(room)
                     rooms_to_delete.append(code)
 
         for code in rooms_to_delete:

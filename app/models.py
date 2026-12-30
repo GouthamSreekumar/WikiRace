@@ -96,6 +96,8 @@ class Player:
     permanently_removed: bool = False
     quit: bool = False
     disqualified: bool = False
+    tab_hidden_at: float | None = None
+    tab_dq_task: asyncio.Task[None] | None = field(default=None, repr=False)
     reconnect_token: str = ""
     in_flight_prefetches: int = 0
 
@@ -295,6 +297,18 @@ class TabSwitchedMessage(BaseModel):
     type: Literal["tab_switched"]
 
 
+class TabHiddenMessage(BaseModel):
+    """Client report when the race tab becomes hidden."""
+
+    type: Literal["tab_hidden"]
+
+
+class TabVisibleMessage(BaseModel):
+    """Client report when the race tab becomes visible again."""
+
+    type: Literal["tab_visible"]
+
+
 ClientMessage = Annotated[
     Union[
         AuthMessage,
@@ -309,6 +323,8 @@ ClientMessage = Annotated[
         PrefetchMessage,
         SetTabRuleMessage,
         TabSwitchedMessage,
+        TabHiddenMessage,
+        TabVisibleMessage,
     ],
     Field(discriminator="type"),
 ]

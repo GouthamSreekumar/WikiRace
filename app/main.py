@@ -6,11 +6,13 @@ import asyncio
 import contextlib
 import hashlib
 import hmac
+import ipaddress
+import math
 import os
 import re
 import time
-from collections import deque
-from collections.abc import AsyncIterator
+from collections import OrderedDict, deque
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -32,6 +34,22 @@ from app.ws_handlers import ConnectionHub, router as ws_router
 
 CLEANUP_INTERVAL_SECONDS = 10.0
 WIKI_CSS_REFRESH_SECONDS = 86400.0
+CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://en.wikipedia.org; "
+    "img-src 'self' https://*.wikimedia.org https://*.wikipedia.org data:; "
+    "font-src 'self' https://*.wikimedia.org https://*.wikipedia.org data:; "
+    "connect-src 'self' ws: wss:; "
+    "frame-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'self'"
+)
+ROOM_CREATE_RATE_LIMIT = int(os.environ.get("ROOM_CREATE_RATE_LIMIT", "10"))
+SEARCH_RATE_LIMIT = int(os.environ.get("SEARCH_RATE_LIMIT", "30"))
+RATE_LIMIT_WINDOW_SECONDS = float(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60"))
 WIKI_STYLESHEET_URL = (
     "https://en.wikipedia.org/w/load.php?lang=en&modules="
     "ext.phonos.styles%7Cext.phonos.icons%7Cext.cite.parsoid.styles%7C"
@@ -45,6 +63,99 @@ STATIC_DIR = BASE_DIR / "static"
 _CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 _CSS_WS_RE = re.compile(r"\s+")
 _CSS_PUNCT_RE = re.compile(r"\s*([{:;,}])\s*")
+
+
+def _parse_ip(raw: str | None) -> str | None:
+    """Parse and normalize an IPv4/IPv6 literal, returning None if invalid."""
+    if not raw:
+        return None
+    candidate = raw.strip()
+    if not candidate:
+        return None
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
+def get_client_ip(request: Request) -> str:
+    """Resolve client IP from local tunnel, Render proxy, or direct socket peer."""
+    peer_host = request.client.host if request.client and request.client.host else ""
+
+    # Trust CF-Connecting-IP strictly when arriving from local tunnel loopback.
+    if peer_host in ("127.0.0.1", "::1"):
+        cf_ip = _parse_ip(request.headers.get("cf-connecting-ip"))
+        if cf_ip is not None:
+            return cf_ip
+        return peer_host
+
+    # When deployed on Render, trust the leftmost valid IP from X-Forwarded-For.
+    if os.environ.get("RENDER", "").strip().lower() in ("1", "true", "yes"):
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            for part in xff.split(","):
+                parsed = _parse_ip(part)
+                if parsed is not None:
+                    return parsed
+
+    return _parse_ip(peer_host) or peer_host or "unknown"
+
+
+class SlidingWindowRateLimiter:
+    """Bounded-memory per-IP sliding-window HTTP rate limiter."""
+
+    def __init__(
+        self,
+        limit: int,
+        window_seconds: float,
+        clock: Callable[[], float] | None = None,
+        max_keys: int = 10_000,
+    ) -> None:
+        self.limit = limit
+        self.window_seconds = window_seconds
+        self._now = clock or time.monotonic
+        self._max_keys = max_keys
+        self._buckets: OrderedDict[str, deque[float]] = OrderedDict()
+
+    def allow(self, key: str) -> tuple[bool, int]:
+        """Record a request if under limit; return (allowed, retry_after_seconds)."""
+        if self.limit <= 0 or self.window_seconds <= 0:
+            return True, 0
+        now = self._now()
+        cutoff = now - self.window_seconds
+        bucket = self._buckets.get(key)
+        if bucket is not None:
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if not bucket:
+                self._buckets.pop(key, None)
+                bucket = None
+            else:
+                self._buckets.move_to_end(key)
+
+        if bucket is not None and len(bucket) >= self.limit:
+            retry_after = max(1, math.ceil(bucket[0] + self.window_seconds - now))
+            return False, retry_after
+
+        if bucket is None:
+            while len(self._buckets) >= self._max_keys:
+                self._buckets.popitem(last=False)
+            bucket = deque()
+            self._buckets[key] = bucket
+        bucket.append(now)
+        return True, 0
+
+
+def _enforce_rate_limit(request: Request, limiter: SlidingWindowRateLimiter) -> None:
+    """Raise HTTP 429 with Retry-After when the resolved client IP exceeds quota."""
+    client_ip = get_client_ip(request)
+    allowed, retry_after = limiter.allow(client_ip)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Please slow down.",
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 def minify_css(raw_css: str) -> str:
@@ -129,9 +240,20 @@ async def _wiki_stylesheet_loop(app: FastAPI, wiki: WikiClient) -> None:
 def create_app(
     room_manager: RoomManager | None = None,
     wiki_client: WikiClient | None = None,
+    rate_limit_clock: Callable[[], float] | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     index_html, hashed_assets = _build_static_assets()
+    room_create_limiter = SlidingWindowRateLimiter(
+        limit=ROOM_CREATE_RATE_LIMIT,
+        window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+        clock=rate_limit_clock,
+    )
+    search_limiter = SlidingWindowRateLimiter(
+        limit=SEARCH_RATE_LIMIT,
+        window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+        clock=rate_limit_clock,
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -180,6 +302,8 @@ def create_app(
                 await wiki.close()
 
     app = FastAPI(title="WikiRace", version="1.0.0", lifespan=lifespan)
+    app.state.room_create_limiter = room_create_limiter
+    app.state.search_limiter = search_limiter
     app.add_middleware(GZipMiddleware, minimum_size=500)
 
     @app.middleware("http")
@@ -191,6 +315,7 @@ def create_app(
         timings = {"total": total_ms}
         timings.update(getattr(request.state, "server_timings", {}))
         response.headers["Server-Timing"] = format_server_timing(timings)
+        response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         return response
 
     app.include_router(ws_router)
@@ -283,6 +408,7 @@ def create_app(
     @app.post("/api/rooms", response_model=CreateRoomResponse, status_code=201)
     async def create_room(request: Request) -> CreateRoomResponse:
         """Allocate a new 6-character room code."""
+        _enforce_rate_limit(request, request.app.state.room_create_limiter)
         rm: RoomManager = request.app.state.room_manager
         room = rm.create_room()
         return CreateRoomResponse(code=room.code)
@@ -307,6 +433,7 @@ def create_app(
         q: str = Query(default="", min_length=0, max_length=120),
     ) -> WikiSearchResponse:
         """Proxy Wikipedia opensearch suggestions for manual article picking."""
+        _enforce_rate_limit(request, request.app.state.search_limiter)
         wiki: WikiClient = request.app.state.wiki_client
         cleaned = q.strip()
         if not cleaned:

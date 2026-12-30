@@ -1261,6 +1261,9 @@
       state.articleLocked = false;
       $("article-frame").classList.remove("locked");
       setMovePending(false);
+      if (state.disqualifyOnTabSwitch && document.visibilityState === "visible") {
+        sendWs({ type: "tab_visible" });
+      }
     }
 
     $("race-tab-rule-item").classList.toggle("hidden", !state.disqualifyOnTabSwitch);
@@ -1744,6 +1747,9 @@
     try {
       const resp = await fetch("/api/rooms", { method: "POST" });
       if (!resp.ok) {
+        if (resp.status === 429) {
+          throw new Error("Too many rooms created. Please wait a moment.");
+        }
         throw new Error("Could not create room.");
       }
       const data = await resp.json();
@@ -1838,14 +1844,17 @@
 
   document.addEventListener("visibilitychange", () => {
     if (
-      document.visibilityState === "hidden" &&
-      state.roomState === "RUNNING" &&
-      state.disqualifyOnTabSwitch &&
-      !state.disqualified &&
-      !state.articleLocked
+      state.roomState !== "RUNNING" ||
+      !state.disqualifyOnTabSwitch ||
+      state.disqualified ||
+      state.articleLocked
     ) {
-      applyDisqualifiedState(true, true);
-      sendWs({ type: "tab_switched" });
+      return;
+    }
+    if (document.visibilityState === "hidden") {
+      sendWs({ type: "tab_hidden" });
+    } else if (document.visibilityState === "visible") {
+      sendWs({ type: "tab_visible" });
     }
   });
 
@@ -1866,7 +1875,12 @@
       debounceTimer = setTimeout(async () => {
         try {
           const resp = await fetch(`/api/wiki/search?q=${encodeURIComponent(q)}`);
-          if (!resp.ok) return;
+          if (!resp.ok) {
+            if (resp.status === 429) {
+              showToast("Searching too fast. Please wait a moment.", "error");
+            }
+            return;
+          }
           const data = await resp.json();
           list.innerHTML = "";
           if (!data.results.length) {

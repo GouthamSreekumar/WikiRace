@@ -670,6 +670,64 @@ async def test_race_time_limit_timeout_and_failure_cases(monkeypatch) -> None:
     assert expired[0][1].winner is None
 
 
+@pytest.mark.anyio
+async def test_tab_switch_grace_and_disconnect_persistence() -> None:
+    assert rooms_mod.TAB_SWITCH_GRACE_SECONDS == 3.0
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.join_or_reconnect(room.code, "bob")
+    await rm.set_tab_rule(room.code, "alice", True)
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+
+    # 1. Hide tab then return before 3 seconds -> not disqualified
+    _, hidden_at = await rm.mark_tab_hidden(room.code, "bob")
+    assert hidden_at is not None
+    # Duplicate hidden event does not reset timer
+    _, dup_hidden = await rm.mark_tab_hidden(room.code, "bob")
+    assert dup_hidden is None
+
+    clock.advance(2.5)
+    # Disqualify check before 3s does not fire
+    _, dq_early, _ = await rm.disqualify_player(room.code, "bob", expected_hidden_at=hidden_at)
+    assert dq_early is False
+
+    # Bob returns before 3s
+    _, should_dq, _ = await rm.mark_tab_visible(room.code, "bob")
+    assert should_dq is False
+    assert room.players["bob"].tab_hidden_at is None
+    assert room.players["bob"].disqualified is False
+
+    # Even if old expected_hidden_at task checks later, it no-ops because Bob returned in time
+    clock.advance(2.0)
+    _, dq_stale, _ = await rm.disqualify_player(room.code, "bob", expected_hidden_at=hidden_at)
+    assert dq_stale is False
+
+    # 2. Hide tab and disconnect -> disconnecting must NOT clear tab_hidden_at
+    _, hidden_at2 = await rm.mark_tab_hidden(room.code, "bob")
+    assert hidden_at2 is not None
+    await rm.disconnect_player(room.code, "bob")
+    assert room.players["bob"].connected is False
+    assert room.players["bob"].tab_hidden_at == hidden_at2
+
+    # After 3.0s while disconnected -> disqualified
+    clock.advance(3.0)
+    _, dq_after_disc, abandoned = await rm.disqualify_player(
+        room.code, "bob", expected_hidden_at=hidden_at2
+    )
+    assert dq_after_disc is True
+    assert abandoned is False
+    assert room.players["bob"].disqualified is True
+
+
+
 
 
 
