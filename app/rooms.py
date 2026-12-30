@@ -18,6 +18,7 @@ from app.models import (
     ArticlePayload,
     ArticleSlot,
     ArticleSummary,
+    AvatarConfig,
     ErrorCode,
     FinishReason,
     GameOverMessage,
@@ -47,6 +48,8 @@ FINISHED_ROOM_TTL_SECONDS = 1800.0
 COUNTDOWN_SECONDS = 3.0
 RACE_TIME_LIMIT_SECONDS = float(os.environ.get("RACE_TIME_LIMIT_SECONDS", "600"))
 TAB_SWITCH_GRACE_SECONDS = float(os.environ.get("TAB_SWITCH_GRACE_SECONDS", "3.0"))
+AVATAR_RATE_LIMIT_MAX = 10
+AVATAR_RATE_LIMIT_WINDOW_SECONDS = 10.0
 ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 ROOM_CODE_LENGTH = 6
 MAX_USERNAME_LENGTH = 24
@@ -179,6 +182,7 @@ class RoomManager:
                 connected=p.connected,
                 quit=p.quit,
                 disqualified=p.disqualified,
+                avatar=p.avatar,
             )
             for p in room.players.values()
             if not p.permanently_removed
@@ -206,6 +210,7 @@ class RoomManager:
                     finished=player.finished,
                     quit=player.quit,
                     disqualified=player.disqualified,
+                    avatar=player.avatar,
                     elapsed_ms=steps[-1].elapsed_ms if player.finished and steps else None,
                     path=steps,
                 )
@@ -733,6 +738,33 @@ class RoomManager:
             room.disqualify_on_tab_switch = enabled
             return room
 
+    async def set_avatar(self, code: str, username: str, avatar: AvatarConfig) -> Room:
+        """Update a player's own avatar in LOBBY, enforcing per-player rate limits."""
+        room = self.get_room(code)
+        if room is None:
+            raise RoomError(ErrorCode.ROOM_NOT_FOUND, f"Room '{code}' not found.")
+        async with room.lock:
+            player = room.players.get(username)
+            if player is None or player.permanently_removed or player.quit:
+                raise RoomError(ErrorCode.WRONG_STATE, "Player is not active in this room.")
+            if room.state != RoomState.LOBBY:
+                raise RoomError(
+                    ErrorCode.WRONG_STATE,
+                    "Avatars are locked while a race is starting or in progress.",
+                )
+            now = self._now()
+            cutoff = now - AVATAR_RATE_LIMIT_WINDOW_SECONDS
+            while player.avatar_change_timestamps and player.avatar_change_timestamps[0] <= cutoff:
+                player.avatar_change_timestamps.popleft()
+            if len(player.avatar_change_timestamps) >= AVATAR_RATE_LIMIT_MAX:
+                raise RoomError(
+                    ErrorCode.RATE_LIMITED,
+                    "Too many avatar updates. Please wait a few seconds.",
+                )
+            player.avatar_change_timestamps.append(now)
+            player.avatar = avatar
+            return room
+
     async def mark_tab_hidden(self, code: str, username: str) -> tuple[Room | None, float | None]:
         """Record when a player's tab became hidden; return (room, hidden_at) if timer should start."""
         room = self.get_room(code)
@@ -1091,6 +1123,7 @@ class RoomManager:
                 player.finished = False
                 player.disqualified = False
                 player.in_flight_prefetches = 0
+                player.avatar_change_timestamps.clear()
 
             self._cancel_room_tasks(room)
             room.state = RoomState.LOBBY

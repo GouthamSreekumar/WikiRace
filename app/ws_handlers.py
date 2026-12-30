@@ -20,6 +20,7 @@ from app.models import (
     ArticleSlot,
     ArticleSummary,
     AuthMessage,
+    AvatarUpdatedMessage,
     BackMessage,
     ClientMessage,
     ConfigUpdatedMessage,
@@ -40,6 +41,7 @@ from app.models import (
     PrefetchMessage,
     RerollArticleMessage,
     RoomState,
+    SetAvatarMessage,
     SetTabRuleMessage,
     StartGameMessage,
     TabHiddenMessage,
@@ -347,6 +349,22 @@ async def _handle_client_message(
                     start=room_manager.article_summary(room.start),
                     end=room_manager.article_summary(room.end),
                     disqualify_on_tab_switch=room.disqualify_on_tab_switch,
+                ),
+            )
+            return False
+
+        if isinstance(msg, SetAvatarMessage):
+            room = await room_manager.set_avatar(
+                code=room_code,
+                username=username,
+                avatar=msg.avatar,
+            )
+            await hub.broadcast(
+                room.code,
+                AvatarUpdatedMessage(
+                    username=username,
+                    avatar=msg.avatar,
+                    players=room_manager.public_players(room),
                 ),
             )
             return False

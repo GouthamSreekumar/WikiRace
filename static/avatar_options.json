@@ -1,0 +1,167 @@
+{
+  "defaults": {
+    "head": "round",
+    "eyes": "dots",
+    "eyebrows": "neutral",
+    "mouth": "smile",
+    "hair": "parted",
+    "facial_hair": "none",
+    "face_details": "none",
+    "accessory": "none",
+    "face_color": "#dfa67b",
+    "bg_color": "#dbeafe"
+  },
+  "categories": [
+    {
+      "key": "head",
+      "label": "Head",
+      "kind": "choice",
+      "options": [
+        { "id": "round", "label": "Round" },
+        { "id": "oval", "label": "Oval" },
+        { "id": "square", "label": "Square" }
+      ]
+    },
+    {
+      "key": "eyes",
+      "label": "Eyes",
+      "kind": "choice",
+      "options": [
+        { "id": "dots", "label": "Classic" },
+        { "id": "wide", "label": "Wide" },
+        { "id": "happy", "label": "Happy" },
+        { "id": "wink", "label": "Wink" },
+        { "id": "sleepy", "label": "Sleepy" },
+        { "id": "bright", "label": "Bright" },
+        { "id": "x_eyes", "label": "X-Eyes" },
+        { "id": "squint", "label": "Squint" },
+        { "id": "side_eye", "label": "Side-Eye" },
+        { "id": "stars", "label": "Starry" }
+      ]
+    },
+    {
+      "key": "eyebrows",
+      "label": "Brows",
+      "kind": "choice",
+      "options": [
+        { "id": "none", "label": "None" },
+        { "id": "neutral", "label": "Neutral" },
+        { "id": "arched", "label": "Arched" },
+        { "id": "raised", "label": "Raised" },
+        { "id": "furrowed", "label": "Focused" },
+        { "id": "thick", "label": "Bold" },
+        { "id": "unibrow", "label": "Unibrow" },
+        { "id": "worried", "label": "Concerned" }
+      ]
+    },
+    {
+      "key": "mouth",
+      "label": "Mouth",
+      "kind": "choice",
+      "options": [
+        { "id": "smile", "label": "Smile" },
+        { "id": "grin", "label": "Grin" },
+        { "id": "open", "label": "Laugh" },
+        { "id": "smirk", "label": "Smirk" },
+        { "id": "flat", "label": "Flat" },
+        { "id": "surprised", "label": "Oh" },
+        { "id": "cat", "label": "Cat" },
+        { "id": "whistle", "label": "Whistle" },
+        { "id": "tongue", "label": "Tongue Out" },
+        { "id": "fangs", "label": "Fangs" },
+        { "id": "frown", "label": "Frown" },
+        { "id": "zigzag", "label": "Wavy" }
+      ]
+    },
+    {
+      "key": "hair",
+      "label": "Hair",
+      "kind": "choice",
+      "options": [
+        { "id": "none", "label": "None" },
+        { "id": "short", "label": "Short" },
+        { "id": "curly", "label": "Curly" },
+        { "id": "spiky", "label": "Spiky" },
+        { "id": "bob", "label": "Bob" },
+        { "id": "parted", "label": "Parted" },
+        { "id": "bun", "label": "Bun" }
+      ]
+    },
+    {
+      "key": "facial_hair",
+      "label": "Facial Hair",
+      "kind": "choice",
+      "options": [
+        { "id": "none", "label": "None" },
+        { "id": "handlebar", "label": "Handlebar" },
+        { "id": "walrus", "label": "Walrus" },
+        { "id": "goatee", "label": "Goatee" },
+        { "id": "full_beard", "label": "Beard" }
+      ]
+    },
+    {
+      "key": "face_details",
+      "label": "Details",
+      "kind": "choice",
+      "options": [
+        { "id": "none", "label": "None" },
+        { "id": "freckles", "label": "Freckles" },
+        { "id": "tears", "label": "Tears" },
+        { "id": "sweat", "label": "Sweat Drop" },
+        { "id": "bandage", "label": "Bandage" }
+      ]
+    },
+    {
+      "key": "accessory",
+      "label": "Extras",
+      "kind": "choice",
+      "options": [
+        { "id": "none", "label": "None" },
+        { "id": "round_glasses", "label": "Glasses" },
+        { "id": "sunglasses", "label": "Shades" },
+        { "id": "headband", "label": "Headband" },
+        { "id": "cap", "label": "Cap" },
+        { "id": "blush", "label": "Blush" },
+        { "id": "earrings", "label": "Earrings" }
+      ]
+    },
+    {
+      "key": "face_color",
+      "label": "Skin",
+      "kind": "color",
+      "options": [
+        { "id": "#fce5d4", "label": "Alabaster" },
+        { "id": "#f9d5b8", "label": "Porcelain" },
+        { "id": "#f1c29b", "label": "Peach" },
+        { "id": "#e5b48c", "label": "Apricot" },
+        { "id": "#dfa67b", "label": "Warm Sand" },
+        { "id": "#c68652", "label": "Honey" },
+        { "id": "#b07140", "label": "Bronze" },
+        { "id": "#9c6338", "label": "Caramel" },
+        { "id": "#754524", "label": "Chestnut" },
+        { "id": "#5d361d", "label": "Mocha" },
+        { "id": "#4c2b16", "label": "Espresso" },
+        { "id": "#2d1a10", "label": "Deep Umber" }
+      ]
+    },
+    {
+      "key": "bg_color",
+      "label": "Backdrop",
+      "kind": "color",
+      "options": [
+        { "id": "#dbeafe", "label": "Sky" },
+        { "id": "#dcfce7", "label": "Mint" },
+        { "id": "#fef3c7", "label": "Butter" },
+        { "id": "#fce7f3", "label": "Rose" },
+        { "id": "#ede9fe", "label": "Lavender" },
+        { "id": "#cffafe", "label": "Aqua" },
+        { "id": "#fee2e2", "label": "Coral" },
+        { "id": "#e2e8f0", "label": "Slate" },
+        { "id": "#fed7aa", "label": "Peach" },
+        { "id": "#d9f99d", "label": "Lime" },
+        { "id": "#c7d2fe", "label": "Periwinkle" },
+        { "id": "#f5d0fe", "label": "Orchid" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,219 @@
+(() => {
+  "use strict";
+
+  const av = window.WikiRaceAvatar;
+  if (!av) return;
+
+  const summary = document.getElementById("avatar-catalog-summary");
+  summary.textContent =
+    `${av.HEAD_OPTIONS.length} heads, ${av.EYE_OPTIONS.length} eyes, ${av.EYEBROW_OPTIONS.length - 1} eyebrows (+none), ` +
+    `${av.MOUTH_OPTIONS.length} mouths, ${av.HAIR_OPTIONS.length - 1} hairstyles (+none), ` +
+    `${av.FACIAL_HAIR_OPTIONS.length - 1} facial hair (+none), ${av.FACE_DETAILS_OPTIONS.length - 1} face details (+none), ` +
+    `${av.ACCESSORY_OPTIONS.length - 1} accessories (+none), ${av.FACE_COLOR_OPTIONS.length} face colours, ` +
+    `${av.BG_COLOR_OPTIONS.length} background colours.`;
+
+  function createPairCard(label, avatar) {
+    const card = document.createElement("div");
+    card.className = "avatar-test-card";
+
+    const pair = document.createElement("div");
+    pair.className = "avatar-size-pair";
+
+    const wrap32 = document.createElement("div");
+    wrap32.className = "avatar-frame avatar-frame-32";
+    wrap32.appendChild(av.renderAvatarSvg(avatar, 32));
+
+    const wrap128 = document.createElement("div");
+    wrap128.className = "avatar-frame avatar-frame-128";
+    wrap128.appendChild(av.renderAvatarSvg(avatar, 128));
+
+    pair.appendChild(wrap32);
+    pair.appendChild(wrap128);
+
+    const caption = document.createElement("div");
+    caption.className = "avatar-test-caption";
+    caption.textContent = label;
+
+    const meta = document.createElement("div");
+    meta.className = "avatar-test-meta mono";
+    meta.textContent = `${avatar.head} / ${avatar.hair} / ${avatar.eyes} / ${avatar.mouth} / ${avatar.accessory}`;
+
+    card.appendChild(pair);
+    card.appendChild(caption);
+    card.appendChild(meta);
+    return card;
+  }
+
+  function renderGrids() {
+    const darkGrid = document.getElementById("avatar-dark-grid");
+    darkGrid.innerHTML = "";
+    const darkFaces = av.FACE_COLOR_OPTIONS.slice(-3);
+    darkFaces.forEach((fc, idx) => {
+      const sample = {
+        head: av.HEAD_OPTIONS[idx % av.HEAD_OPTIONS.length].id,
+        eyes: av.EYE_OPTIONS[(idx + 1) % av.EYE_OPTIONS.length].id,
+        eyebrows: av.EYEBROW_OPTIONS[(idx + 1) % av.EYEBROW_OPTIONS.length].id,
+        mouth: av.MOUTH_OPTIONS[(idx + 2) % av.MOUTH_OPTIONS.length].id,
+        hair: av.HAIR_OPTIONS[(idx + 2) % av.HAIR_OPTIONS.length].id,
+        accessory: av.ACCESSORY_OPTIONS[(idx + 1) % av.ACCESSORY_OPTIONS.length].id,
+        face_color: fc.id,
+        bg_color: av.BG_COLOR_OPTIONS[idx % av.BG_COLOR_OPTIONS.length].id,
+      };
+      darkGrid.appendChild(createPairCard(`${fc.label} (${fc.id})`, sample));
+    });
+
+    const hairHeadsGrid = document.getElementById("avatar-hair-heads-grid");
+    hairHeadsGrid.innerHTML = "";
+    for (const hair of av.HAIR_OPTIONS) {
+      for (const head of av.HEAD_OPTIONS) {
+        hairHeadsGrid.appendChild(
+          createPairCard(`${hair.label} + ${head.label}`, {
+            ...av.defaultAvatar(),
+            head: head.id,
+            hair: hair.id,
+            accessory: "none",
+          })
+        );
+      }
+    }
+
+    const accHeadsGrid = document.getElementById("avatar-acc-heads-grid");
+    accHeadsGrid.innerHTML = "";
+    for (const acc of av.ACCESSORY_OPTIONS) {
+      for (const head of av.HEAD_OPTIONS) {
+        accHeadsGrid.appendChild(
+          createPairCard(`${acc.label} + ${head.label}`, {
+            ...av.defaultAvatar(),
+            head: head.id,
+            hair: "parted",
+            accessory: acc.id,
+          })
+        );
+      }
+    }
+
+    const headwearGrid = document.getElementById("avatar-headwear-grid");
+    headwearGrid.innerHTML = "";
+    for (const head of av.HEAD_OPTIONS) {
+      for (const hair of av.HAIR_OPTIONS) {
+        for (const headwear of ["cap", "headband"]) {
+          headwearGrid.appendChild(
+            createPairCard(`${head.label} / ${hair.label} + ${headwear}`, {
+              ...av.defaultAvatar(),
+              head: head.id,
+              hair: hair.id,
+              accessory: headwear,
+            })
+          );
+        }
+      }
+    }
+
+    const comboGrid = document.getElementById("avatar-combo-grid");
+    comboGrid.innerHTML = "";
+    for (let i = 0; i < 8; i += 1) {
+      const sample = {
+        head: av.HEAD_OPTIONS[i % av.HEAD_OPTIONS.length].id,
+        eyes: av.EYE_OPTIONS[i % av.EYE_OPTIONS.length].id,
+        eyebrows: av.EYEBROW_OPTIONS[i % av.EYEBROW_OPTIONS.length].id,
+        mouth: av.MOUTH_OPTIONS[i % av.MOUTH_OPTIONS.length].id,
+        hair: av.HAIR_OPTIONS[i % av.HAIR_OPTIONS.length].id,
+        accessory: av.ACCESSORY_OPTIONS[i % av.ACCESSORY_OPTIONS.length].id,
+        face_color: av.FACE_COLOR_OPTIONS[i % av.FACE_COLOR_OPTIONS.length].id,
+        bg_color: av.BG_COLOR_OPTIONS[i % av.BG_COLOR_OPTIONS.length].id,
+      };
+      comboGrid.appendChild(createPairCard(`Preset #${i + 1}`, sample));
+    }
+    for (let j = 0; j < 4; j += 1) {
+      comboGrid.appendChild(createPairCard(`Random #${j + 1}`, av.randomAvatar()));
+    }
+
+    const exprGrid = document.getElementById("avatar-expressions-grid");
+    if (exprGrid) {
+      exprGrid.innerHTML = "";
+      for (const eye of av.EYE_OPTIONS) {
+        exprGrid.appendChild(
+          createPairCard(`Eye: ${eye.label}`, { ...av.defaultAvatar(), eyes: eye.id })
+        );
+      }
+      for (const brow of av.EYEBROW_OPTIONS) {
+        exprGrid.appendChild(
+          createPairCard(`Brow: ${brow.label}`, { ...av.defaultAvatar(), eyebrows: brow.id })
+        );
+      }
+      for (const mouth of av.MOUTH_OPTIONS) {
+        exprGrid.appendChild(
+          createPairCard(`Mouth: ${mouth.label}`, { ...av.defaultAvatar(), mouth: mouth.id })
+        );
+      }
+    }
+
+    const colorsGrid = document.getElementById("avatar-colors-grid");
+    if (colorsGrid) {
+      colorsGrid.innerHTML = "";
+      const maxLen = Math.max(av.FACE_COLOR_OPTIONS.length, av.BG_COLOR_OPTIONS.length);
+      for (let i = 0; i < maxLen; i += 1) {
+        const fc = av.FACE_COLOR_OPTIONS[i % av.FACE_COLOR_OPTIONS.length];
+        const bg = av.BG_COLOR_OPTIONS[i % av.BG_COLOR_OPTIONS.length];
+        colorsGrid.appendChild(
+          createPairCard(`${fc.label} / ${bg.label}`, {
+            ...av.defaultAvatar(),
+            face_color: fc.id,
+            bg_color: bg.id,
+          })
+        );
+      }
+    }
+
+    const fhGrid = document.getElementById("avatar-facial-hair-grid");
+    if (fhGrid) {
+      fhGrid.innerHTML = "";
+      for (const fh of av.FACIAL_HAIR_OPTIONS) {
+        for (const head of av.HEAD_OPTIONS) {
+          fhGrid.appendChild(
+            createPairCard(`${fh.label} + ${head.label}`, {
+              ...av.defaultAvatar(),
+              head: head.id,
+              facial_hair: fh.id,
+            })
+          );
+        }
+      }
+      for (const fh of av.FACIAL_HAIR_OPTIONS.filter((o) => o.id !== "none")) {
+        for (const mouth of av.MOUTH_OPTIONS) {
+          fhGrid.appendChild(
+            createPairCard(`${fh.label} + ${mouth.label}`, {
+              ...av.defaultAvatar(),
+              facial_hair: fh.id,
+              mouth: mouth.id,
+            })
+          );
+        }
+      }
+    }
+
+    const detailsGrid = document.getElementById("avatar-details-grid");
+    if (detailsGrid) {
+      detailsGrid.innerHTML = "";
+      for (const det of av.FACE_DETAILS_OPTIONS) {
+        detailsGrid.appendChild(
+          createPairCard(`${det.label} (Light)`, {
+            ...av.defaultAvatar(),
+            face_details: det.id,
+            face_color: "#f1c29b",
+          })
+        );
+        detailsGrid.appendChild(
+          createPairCard(`${det.label} (Dark)`, {
+            ...av.defaultAvatar(),
+            face_details: det.id,
+            face_color: "#4c2b16",
+          })
+        );
+      }
+    }
+  }
+
+  renderGrids();
+  document.getElementById("btn-randomize-grid").addEventListener("click", renderGrids);
+})();

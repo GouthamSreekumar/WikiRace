@@ -55,6 +55,24 @@ def test_http_room_and_search_endpoints() -> None:
         assert search.status_code == 200
         assert search.json()["results"] == ["Alpha"]
 
+        # Shared avatar option list & test page scripts load in strict order under CSP
+        opt_js = client.get("/static/avatar-options.js")
+        assert opt_js.status_code == 200
+        assert "application/javascript" in opt_js.headers["content-type"]
+        assert "window.WikiRaceAvatarOptions=" in opt_js.text
+        assert "script-src 'self'" in opt_js.headers.get("Content-Security-Policy", "")
+
+        assert client.get("/static/avatar.js").status_code == 200
+        assert client.get("/static/avatar-test.js").status_code == 200
+        assert client.get("/favicon.ico").status_code == 204
+
+        test_html = client.get("/static/avatar-test.html")
+        assert test_html.status_code == 200
+        pos_opts = test_html.text.index("/static/avatar-options.js")
+        pos_av = test_html.text.index("/static/avatar.js")
+        pos_test = test_html.text.index("/static/avatar-test.js")
+        assert pos_opts < pos_av < pos_test
+
 
 def test_websocket_full_race_flow_and_refresh_reconnect() -> None:
     client, rm, _ = _build_test_client()
@@ -777,6 +795,121 @@ async def test_http_rate_limits_and_proxy_ip_trust(monkeypatch) -> None:
                     headers={"X-Forwarded-For": "198.51.100.77, 10.20.30.1"},
                 )
             ).status_code == 200
+
+
+def test_websocket_avatar_validation_and_persistence() -> None:
+    client, rm, _ = _build_test_client()
+    with client:
+        code = client.post("/api/rooms").json()["code"]
+        # Passing avatar in URL has no effect
+        with client.websocket_connect(f"/ws/{code}?username=alice&avatar=evil") as ws_alice:
+            rs_alice = ws_alice.receive_json()
+            alice_token = rs_alice["reconnect_token"]
+            assert rs_alice["players"][0]["avatar"]["head"] == "round"
+
+            # First WS message sets alice's avatar cleanly (omitting new Step C keys defaults them to "none")
+            legacy_alice_av = {
+                "head": "square",
+                "eyes": "bright",
+                "eyebrows": "raised",
+                "mouth": "cat",
+                "hair": "bob",
+                "accessory": "round_glasses",
+                "face_color": "#4c2b16",
+                "bg_color": "#dcfce7",
+            }
+            alice_av = {**legacy_alice_av, "facial_hair": "none", "face_details": "none"}
+            ws_alice.send_json({"type": "set_avatar", "avatar": legacy_alice_av})
+            av_msg = ws_alice.receive_json()
+            assert av_msg["type"] == "avatar_updated"
+            assert av_msg["username"] == "alice"
+            assert av_msg["avatar"] == alice_av
+
+            with client.websocket_connect(f"/ws/{code}?username=bob") as ws_bob:
+                rs_bob = ws_bob.receive_json()
+                assert next(p for p in rs_bob["players"] if p["username"] == "alice")["avatar"] == alice_av
+                assert ws_alice.receive_json()["type"] == "player_joined"
+
+                # Unknown keys rejected
+                ws_bob.send_json({"type": "set_avatar", "avatar": {**alice_av, "extra": "x"}})
+                err_extra = ws_bob.receive_json()
+                assert err_extra["type"] == "error"
+                assert err_extra["code"] == "invalid_message"
+
+                # Disallowed SVG/markup rejected
+                ws_bob.send_json({"type": "set_avatar", "avatar": {**alice_av, "hair": "<svg>x</svg>"}})
+                err_svg = ws_bob.receive_json()
+                assert err_svg["type"] == "error"
+                assert err_svg["code"] == "invalid_message"
+
+                # Targeting another user rejected
+                ws_bob.send_json({"type": "set_avatar", "username": "alice", "avatar": alice_av})
+                err_target = ws_bob.receive_json()
+                assert err_target["type"] == "error"
+                assert err_target["code"] == "invalid_message"
+
+                # Configure and start race -> avatar locked during COUNTDOWN and RUNNING
+                ws_alice.send_json({"type": "update_config", "slot": "start", "mode": "manual", "title": "Alpha"})
+                assert ws_alice.receive_json()["type"] == "config_updated"
+                assert ws_bob.receive_json()["type"] == "config_updated"
+                ws_alice.send_json({"type": "update_config", "slot": "end", "mode": "manual", "title": "Gamma"})
+                assert ws_alice.receive_json()["type"] == "config_updated"
+                assert ws_bob.receive_json()["type"] == "config_updated"
+                ws_alice.send_json({"type": "start_game"})
+                assert ws_alice.receive_json()["type"] == "countdown_started"
+                assert ws_bob.receive_json()["type"] == "countdown_started"
+
+                gs_alice = ws_alice.receive_json()
+                gs_bob = ws_bob.receive_json()
+                assert next(p for p in gs_alice["players"] if p["username"] == "alice")["avatar"] == alice_av
+                assert gs_bob["type"] == "game_started"
+
+                # Avatar locked during RUNNING
+                ws_bob.send_json({"type": "set_avatar", "avatar": alice_av})
+                err_run = ws_bob.receive_json()
+                assert err_run["type"] == "error"
+                assert err_run["code"] == "wrong_state"
+
+                # Disconnect and reconnect Alice -> avatar is preserved
+                ws_alice.close()
+                assert ws_bob.receive_json()["type"] == "player_left"
+
+                with client.websocket_connect(f"/ws/{code}?username=alice") as ws_alice_re:
+                    ws_alice_re.send_json({"type": "auth", "token": alice_token})
+                    re_state = ws_alice_re.receive_json()
+                    assert re_state["type"] == "room_state"
+                    assert next(p for p in re_state["players"] if p["username"] == "alice")["avatar"] == alice_av
+                    assert ws_bob.receive_json()["type"] == "player_reconnected"
+
+                    # Win race -> results include avatars
+                    ws_alice_re.send_json({"type": "move", "title": "Gamma"})
+                    assert ws_alice_re.receive_json()["type"] == "move_accepted"
+                    assert ws_alice_re.receive_json()["type"] == "player_progress"
+                    assert ws_bob.receive_json()["type"] == "player_progress"
+                    go = ws_alice_re.receive_json()
+                    go_bob = ws_bob.receive_json()
+                    assert go["type"] == "game_over"
+                    assert go_bob["type"] == "game_over"
+                    alice_res = next(r for r in go["results"] if r["username"] == "alice")
+                    assert alice_res["avatar"] == alice_av
+
+                    # play_again returns to LOBBY and unlocks avatar editing (bob became host on alice disconnect)
+                    ws_bob.send_json({"type": "play_again"})
+                    assert ws_alice_re.receive_json()["state"] == "LOBBY"
+                    assert ws_bob.receive_json()["state"] == "LOBBY"
+
+                    ws_bob.send_json({
+                        "type": "set_avatar",
+                        "avatar": {**alice_av, "head": "oval", "facial_hair": "handlebar", "face_details": "sweat"},
+                    })
+                    upd = ws_bob.receive_json()
+                    assert upd["type"] == "avatar_updated"
+                    assert upd["username"] == "bob"
+                    assert upd["avatar"]["head"] == "oval"
+                    assert upd["avatar"]["facial_hair"] == "handlebar"
+                    assert upd["avatar"]["face_details"] == "sweat"
+                    assert ws_alice_re.receive_json()["type"] == "avatar_updated"
+
 
 
 

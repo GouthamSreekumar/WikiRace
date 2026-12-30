@@ -5,9 +5,17 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from pydantic import ValidationError
 
 import app.rooms as rooms_mod
-from app.models import ArticleMode, ArticleSlot, ErrorCode, FinishReason, RoomState
+from app.models import (
+    ArticleMode,
+    ArticleSlot,
+    AvatarConfig,
+    ErrorCode,
+    FinishReason,
+    RoomState,
+)
 from app.rooms import (
     EMPTY_ROOM_TTL_SECONDS,
     MAX_PLAYERS_PER_ROOM,
@@ -725,6 +733,113 @@ async def test_tab_switch_grace_and_disconnect_persistence() -> None:
     assert dq_after_disc is True
     assert abandoned is False
     assert room.players["bob"].disqualified is True
+
+
+@pytest.mark.anyio
+async def test_avatar_validation_state_lock_and_rate_limit() -> None:
+    # Schema rejects unknown keys, invalid IDs, and SVG/markup
+    with pytest.raises(ValidationError):
+        AvatarConfig(head="round", unknown_key="nope")  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        AvatarConfig(head="triangle")
+    with pytest.raises(ValidationError):
+        AvatarConfig(hair="<svg><script>alert(1)</script></svg>")
+    with pytest.raises(ValidationError):
+        AvatarConfig(face_color="#000000")
+
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.join_or_reconnect(room.code, "bob")
+
+    custom_av = AvatarConfig(
+        head="oval",
+        eyes="wink",
+        eyebrows="arched",
+        mouth="cat",
+        hair="spiky",
+        accessory="cap",
+        face_color="#754524",
+        bg_color="#ede9fe",
+    )
+    await rm.set_avatar(room.code, "alice", custom_av)
+    alice_pub = next(p for p in rm.public_players(room) if p.username == "alice")
+    assert alice_pub.avatar == custom_av
+
+    # Rate limit: 10 changes allowed in 10s window, 11th blocked; bob unaffected
+    for i in range(9):
+        mouth = "smile" if i % 2 == 0 else "grin"
+        await rm.set_avatar(room.code, "alice", custom_av.model_copy(update={"mouth": mouth}))
+    with pytest.raises(RoomError) as exc_rl:
+        await rm.set_avatar(room.code, "alice", custom_av)
+    assert exc_rl.value.code == ErrorCode.RATE_LIMITED
+
+    await rm.set_avatar(room.code, "bob", AvatarConfig(head="square"))
+    clock.advance(10.1)
+    await rm.set_avatar(room.code, "alice", custom_av)
+
+    # Locked from COUNTDOWN through FINISHED until play_again
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    with pytest.raises(RoomError) as exc_cd:
+        await rm.set_avatar(room.code, "alice", AvatarConfig(head="square"))
+    assert exc_cd.value.code == ErrorCode.WRONG_STATE
+
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+    with pytest.raises(RoomError) as exc_run:
+        await rm.set_avatar(room.code, "alice", AvatarConfig(head="square"))
+    assert exc_run.value.code == ErrorCode.WRONG_STATE
+
+    await rm.process_move(room.code, "alice", "TargetPage", wiki, received_at=clock.now)
+    with pytest.raises(RoomError) as exc_fin:
+        await rm.set_avatar(room.code, "alice", AvatarConfig(head="square"))
+    assert exc_fin.value.code == ErrorCode.WRONG_STATE
+
+    # play_again preserves avatar and unlocks editing
+    await rm.play_again(room.code, "alice")
+    assert room.players["alice"].avatar == custom_av
+    await rm.set_avatar(room.code, "alice", AvatarConfig(head="square", hair="none"))
+    assert room.players["alice"].avatar.head == "square"
+
+    # Expanded Step B options validate on server through avatar_options.json
+    step_b_av = AvatarConfig(
+        head="oval",
+        eyes="x_eyes",
+        eyebrows="none",
+        mouth="tongue",
+        hair="parted",
+        accessory="none",
+        face_color="#fce5d4",
+        bg_color="#c7d2fe",
+    )
+    await rm.set_avatar(room.code, "bob", step_b_av)
+    assert room.players["bob"].avatar == step_b_av
+    for eye_id in ("squint", "side_eye", "stars"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"eyes": eye_id}))
+    for brow_id in ("thick", "unibrow", "worried"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"eyebrows": brow_id}))
+    clock.advance(10.1)
+    for mouth_id in ("cat", "fangs", "frown", "zigzag"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"mouth": mouth_id}))
+
+    # Expanded Step C options (facial_hair & face_details default to "none" and validate cleanly)
+    assert AvatarConfig(head="oval").facial_hair == "none"
+    assert AvatarConfig(head="oval").face_details == "none"
+    clock.advance(10.1)
+    for fh_id in ("handlebar", "walrus", "goatee", "full_beard"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"facial_hair": fh_id}))
+    for det_id in ("freckles", "tears", "sweat", "bandage"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"face_details": det_id}))
+    with pytest.raises(ValidationError):
+        AvatarConfig(facial_hair="mutton_chops")
+    with pytest.raises(ValidationError):
+        AvatarConfig(face_details="scar")
+
 
 
 

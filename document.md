@@ -7,7 +7,7 @@ WikiRace is a real-time multiplayer Wikipedia speedrun web application. Up to 8 
 ## 1. Tech Stack
 
 - **Backend**: Python 3.11+, FastAPI (`>=0.115.0`), Uvicorn (`>=0.32.0`) with native WebSockets (`--ws websockets --ws-per-message-deflate true`), Pydantic v2 (`>=2.9.0`), `httpx[http2]` (`>=0.27.0`), `lxml` (`>=5.0.0`), `tinycss2` (`>=1.3.0`).
-- **Frontend**: Vanilla HTML/CSS/JavaScript ([static/index.html](static/index.html), [static/style.css](static/style.css), [static/app.js](static/app.js)) — no frontend build step or framework dependencies. Assets are minified and SHA-256 content-hashed in memory by `app/main.py` at server startup.
+- **Frontend**: Vanilla HTML/CSS/JavaScript ([static/index.html](static/index.html), [static/style.css](static/style.css), [static/app.js](static/app.js), [static/avatar.js](static/avatar.js)) — no frontend build step or framework dependencies. Assets and [static/avatar_options.json](static/avatar_options.json) (exposed as `/static/avatar-options.js`) are minified and SHA-256 content-hashed in memory by `app/main.py` at server startup.
 - **External Data Source**: English Wikipedia REST HTML (`https://en.wikipedia.org/api/rest_v1/page/html/{slug}`), REST Summary (`https://en.wikipedia.org/api/rest_v1/page/summary/{slug}`), Action API (`https://en.wikipedia.org/w/api.php` for `opensearch`, page metadata/disambiguation checks, incoming backlinks, and random pages), and Wikipedia Vector article CSS bundles.
 - **Testing**: `pytest` (`>=8.0.0`), `anyio`, FastAPI `TestClient`, headless Chrome/Edge CDP browser test (`tests/test_dom.py`), and load/payload benchmark (`scripts/load_test.py`).
 
@@ -27,12 +27,16 @@ WikiRace/
 │   └── ws_handlers.py     # ConnectionHub, 25s heartbeat loop, WebSocket endpoint & message dispatcher
 ├── static/
 │   ├── index.html         # Single-page UI (Landing, Lobby, Countdown, Game, Results, Modals)
-│   ├── style.css          # Theme, layout, lobby/race/results styling, overlays, tags
-│   └── app.js             # WebSocket client, sandboxed iframe renderer, TOC, collapsibles, tab rule
+│   ├── style.css          # Theme, layout, lobby/race/results styling, overlays, tags, avatar editor
+│   ├── app.js             # WebSocket client, sandboxed iframe renderer, TOC, collapsibles, tab rule, avatar UI
+│   ├── avatar_options.json# Shared allow-list & defaults for face avatar parts and colours
+│   ├── avatar.js          # Inline SVG face avatar renderer (0 0 100 100 viewBox) & normalizer
+│   ├── avatar-test.html   # Standalone 32 px / 128 px avatar combination test harness
+│   └── avatar-test.js     # Grid renderer for static/avatar-test.html
 ├── tests/
 │   ├── conftest.py        # FakeClock and MockWikiClient test doubles
-│   ├── test_dom.py        # Headless Chrome/Edge CDP tests for collapsibles, TOC, iframe height
-│   ├── test_rooms.py      # RoomManager unit tests (moves, concurrency, lifecycle, leave, prefetch, tab rule)
+│   ├── test_dom.py        # Headless Chrome/Edge CDP tests for collapsibles, TOC, iframe height, avatars
+│   ├── test_rooms.py      # RoomManager unit tests (moves, concurrency, lifecycle, leave, prefetch, tab rule, avatars)
 │   ├── test_wiki.py       # Normalization, namespace filtering, sanitization, cache eviction, summaries
 │   └── test_ws.py         # HTTP + WebSocket end-to-end integration tests
 ├── scripts/
@@ -127,6 +131,19 @@ When the target article (`slot="end"`) is chosen or re-rolled, `RoomManager.upda
   - After 3 seconds hidden, `disqualify_player` marks `player.disqualified = True`, broadcasts `player_disqualified` (the client then locks `#article-frame` and reveals `#disqualified-overlay` + `#disqualified-banner`), blocks further `move`/`back`/`prefetch` requests, and transitions the room to `FINISHED` (`FinishReason.ABANDONED`) if zero connected non-disqualified players remain.
   - `start_race` and `play_again` reset `player.disqualified = False` and `player.tab_hidden_at = None` for new rounds.
 
+### 4.6 Customizable Face Avatars (`static/avatar_options.json`, `static/avatar.js`, `app/models.py`, `app/rooms.py`)
+- **Shared Option Schema & SVG Renderer**:
+  - [static/avatar_options.json](static/avatar_options.json) is the single source of truth shared by the frontend renderer/editor (served as `/static/avatar-options.<hash>.js`) and the backend Pydantic allow-list (`AvatarConfig`).
+  - Covers 10 fields: `head` (3 shapes), `eyes` (10 styles), `eyebrows` (7 styles + `"none"`), `mouth` (12 expressions), `hair` (6 styles + `"none"`), `facial_hair` (4 styles + `"none"`), `face_details` (4 details + `"none"`), `accessory` (6 items + `"none"`), `face_color` (12 skin tones), and `bg_color` (12 backdrops).
+  - [static/avatar.js](static/avatar.js) composes inline `<svg viewBox="0 0 100 100">` portraits via `document.createElementNS` (no inline styles or external images, preserving strict CSP) with luminance-aware feature ink and hair contrast (`hexRelativeLuminance`, `lineInkForFace`, `hairStyleForFace`), geometry-fitted short/parted hair, headbands, and beards, and `normalizeAvatar` (missing/unknown fields fall back to `DEFAULTS`, defaulting optional new fields to `"none"`; extra keys are stripped).
+- **UI, Persistence & Reconnect**:
+  - Landing displays a circular preview, shuffle button, and accessible keyboard/mobile editor modal (`#avatar-editor-overlay`) next to `#input-username`. Selections persist in `localStorage` (`wikirace_avatar`, inside `try/catch` with random fallback on missing/corrupt data).
+  - On initial WebSocket open, the client sends `{"type": "set_avatar", "avatar": ...}` as the first message (never in the URL). Reconnecting clients send `auth` instead and restore their server-stored avatar from `room_state`.
+  - Avatars stay editable in `LOBBY`, lock once countdown begins (`COUNTDOWN` / `RUNNING` / `FINISHED`) until `play_again`, and render beside player names in the lobby (`28 px`), live race progress bar (`24 px`), and results cards (`32 px`).
+- **Server Validation & Security**:
+  - `AvatarConfig` enforces `extra="forbid"` and strict allow-list validation per option ID; no SVG or markup strings are accepted or stored.
+  - `RoomManager.set_avatar` allows updates only for the sending player while `room.state == RoomState.LOBBY`, and enforces a sliding-window per-player rate limit (`AVATAR_RATE_LIMIT_MAX = 10` per `10.0s`, returning `ErrorCode.RATE_LIMITED`).
+
 ---
 
 ## 5. HTTP & WebSocket API
@@ -135,8 +152,9 @@ When the target article (`slot="end"`) is chosen or re-rolled, `RoomManager.upda
 
 | Method & Path | Response / Purpose |
 |---|---|
-| `GET /` | Serves `index.html` (`Cache-Control: no-cache`) referencing content-hashed `/static/style.<hash>.css` and `/static/app.<hash>.js`. |
+| `GET /` | Serves `index.html` (`Cache-Control: no-cache`) referencing content-hashed `/static/style.<hash>.css`, `/static/avatar-options.<hash>.js`, `/static/avatar.<hash>.js`, and `/static/app.<hash>.js`. |
 | `GET /health` | Returns `{"status": "ok"}` (no Wikipedia dependency). |
+| `GET /favicon.ico` | Returns `204 No Content`. |
 | `POST /api/rooms` | `201 Created` -> `{"code": "<6-char>"}` (per-IP rate limit: `ROOM_CREATE_RATE_LIMIT`, HTTP `429` with `Retry-After` on overflow). |
 | `GET /api/rooms/{room_code}` | `200` -> `RoomExistsResponse` (`code`, `state`, `player_count`, `max_players`), or `404`. |
 | `GET /api/wiki/search?q=...` | `200` -> `WikiSearchResponse` (`query`, `results`), `429` if rate-limited (`SEARCH_RATE_LIMIT`), or `502` on upstream failure. |
@@ -153,6 +171,7 @@ Connect at: `ws(s)://<host>/ws/{room_code}?username={username}`
 - `{"type": "update_config", "slot": "start" | "end", "mode": "manual" | "random", "title": "..."}` — Host lobby config change.
 - `{"type": "reroll_article", "slot": "start" | "end"}` — Host random re-roll.
 - `{"type": "set_tab_rule", "enabled": bool}` — Host toggle for tab-switch disqualification (`LOBBY` only).
+- `{"type": "set_avatar", "avatar": AvatarConfig}` — Set the caller's own validated face avatar (`LOBBY` only; rate-limited).
 - `{"type": "start_game"}` — Host initiates `3.0s` countdown.
 - `{"type": "move", "title": "..."}` — Validated link click (`min_length=1, max_length=300`).
 - `{"type": "back"}` — Step back one page on the player's `nav_stack` (restores previous page's valid links, counts `+1` click, preserves full route in `path`).
@@ -166,14 +185,15 @@ Connect at: `ws(s)://<host>/ws/{room_code}?username={username}`
 - `ping`: `{"type": "ping"}`
 - `room_state`: Snapshot sent on join/reconnect/play_again (`code`, `state`, `host`, `you`, `reconnect_token` on initial join only, `start`, `end`, `disqualify_on_tab_switch`, `started_at`, `countdown_start_at`, `server_now`, `time_limit_seconds`, `players`, `your_path`, `can_go_back`, `current_article`, `results`). Hides `your_path` (`[]`) and `current_article` (`None`) during `LOBBY` and `COUNTDOWN`.
 - `config_updated`: `{"type": "config_updated", "start": ..., "end": ..., "disqualify_on_tab_switch": bool}`
-- `player_joined` / `player_reconnected` / `player_left`: Includes `username`, `host`, `players`, `permanent`, and optional `reason` (`"quit"` | `"timeout"`).
+- `avatar_updated`: `{"type": "avatar_updated", "username": str, "avatar": AvatarConfig, "players": [...]}`
+- `player_joined` / `player_reconnected` / `player_left`: Includes `username`, `host`, `players` (each with `avatar`), `permanent`, and optional `reason` (`"quit"` | `"timeout"`).
 - `countdown_started`: `{"type": "countdown_started", "start_at": float, "server_now": float}`
 - `game_started`: Includes `started_at`, `start_title`, `end_title`, `end_summary`, `disqualify_on_tab_switch`, `time_limit_seconds`, `article`, `your_path`, `players`.
 - `player_disqualified`: `{"type": "player_disqualified", "username": str, "players": [...]}`
 - `move_accepted`: Sent only to the moving player (`step`, `clicks`, `can_go_back`, `article`) for both `move` and `back`.
 - `player_progress`: Broadcast to room (`username`, `clicks`, `players`) without leaking path/current article.
-- `game_over`: `{"type": "game_over", "reason": "winner" | "abandoned" | "timeout", "winner": str | null, "elapsed_ms": int | null, "end_title": str | null, "results": [...]}`
-- `error`: `{"type": "error", "code": ErrorCode, "message": str}`. `ErrorCode` values: `room_not_found`, `room_full`, `duplicate_username`, `invalid_username`, `game_in_progress`, `not_host`, `wrong_state`, `invalid_config`, `invalid_namespace`, `invalid_move`, `wiki_error`, `invalid_message`, `auth_required`, `invalid_token`.
+- `game_over`: `{"type": "game_over", "reason": "winner" | "abandoned" | "timeout", "winner": str | null, "elapsed_ms": int | null, "end_title": str | null, "results": [...]}` (each result includes `avatar`).
+- `error`: `{"type": "error", "code": ErrorCode, "message": str}`. `ErrorCode` values: `room_not_found`, `room_full`, `duplicate_username`, `invalid_username`, `game_in_progress`, `not_host`, `wrong_state`, `invalid_config`, `invalid_namespace`, `invalid_move`, `wiki_error`, `invalid_message`, `auth_required`, `invalid_token`, `rate_limited`.
 
 ---
 

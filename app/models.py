@@ -3,13 +3,53 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+_AVATAR_OPTIONS_PATH = Path(__file__).resolve().parent.parent / "static" / "avatar_options.json"
+_AVATAR_SCHEMA = json.loads(_AVATAR_OPTIONS_PATH.read_text(encoding="utf-8"))
+AVATAR_DEFAULTS: dict[str, str] = dict(_AVATAR_SCHEMA["defaults"])
+AVATAR_ALLOWLISTS: dict[str, frozenset[str]] = {
+    cat["key"]: frozenset(opt["id"] for opt in cat["options"])
+    for cat in _AVATAR_SCHEMA["categories"]
+}
+
+
+class AvatarConfig(BaseModel):
+    """Validated avatar option IDs constrained strictly by avatar_options.json."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    head: str = AVATAR_DEFAULTS["head"]
+    eyes: str = AVATAR_DEFAULTS["eyes"]
+    eyebrows: str = AVATAR_DEFAULTS["eyebrows"]
+    mouth: str = AVATAR_DEFAULTS["mouth"]
+    hair: str = AVATAR_DEFAULTS["hair"]
+    facial_hair: str = AVATAR_DEFAULTS["facial_hair"]
+    face_details: str = AVATAR_DEFAULTS["face_details"]
+    accessory: str = AVATAR_DEFAULTS["accessory"]
+    face_color: str = AVATAR_DEFAULTS["face_color"]
+    bg_color: str = AVATAR_DEFAULTS["bg_color"]
+
+    @model_validator(mode="after")
+    def validate_allowlist(self) -> AvatarConfig:
+        for key, allowed in AVATAR_ALLOWLISTS.items():
+            val = getattr(self, key)
+            if not isinstance(val, str) or val not in allowed:
+                raise ValueError(f"Invalid avatar {key}: {val!r}")
+        return self
+
+
+def default_avatar() -> AvatarConfig:
+    """Return a default AvatarConfig validated against the shared option list."""
+    return AvatarConfig(**AVATAR_DEFAULTS)
 
 
 class RoomState(str, Enum):
@@ -60,6 +100,7 @@ class ErrorCode(str, Enum):
     INVALID_MESSAGE = "invalid_message"
     AUTH_REQUIRED = "auth_required"
     INVALID_TOKEN = "invalid_token"
+    RATE_LIMITED = "rate_limited"
 
 
 @dataclass(slots=True)
@@ -99,6 +140,8 @@ class Player:
     tab_hidden_at: float | None = None
     tab_dq_task: asyncio.Task[None] | None = field(default=None, repr=False)
     reconnect_token: str = ""
+    avatar: AvatarConfig = field(default_factory=default_avatar)
+    avatar_change_timestamps: deque[float] = field(default_factory=deque, repr=False)
     in_flight_prefetches: int = 0
 
 
@@ -188,6 +231,7 @@ class PlayerPublicPayload(BaseModel):
     connected: bool
     quit: bool = False
     disqualified: bool = False
+    avatar: AvatarConfig = Field(default_factory=default_avatar)
 
 
 class PlayerResultPayload(BaseModel):
@@ -198,6 +242,7 @@ class PlayerResultPayload(BaseModel):
     finished: bool
     quit: bool = False
     disqualified: bool = False
+    avatar: AvatarConfig = Field(default_factory=default_avatar)
     elapsed_ms: int | None
     path: list[PathStepPayload]
 
@@ -309,6 +354,15 @@ class TabVisibleMessage(BaseModel):
     type: Literal["tab_visible"]
 
 
+class SetAvatarMessage(BaseModel):
+    """Player message updating their own avatar option IDs in LOBBY."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["set_avatar"]
+    avatar: AvatarConfig
+
+
 ClientMessage = Annotated[
     Union[
         AuthMessage,
@@ -325,6 +379,7 @@ ClientMessage = Annotated[
         TabSwitchedMessage,
         TabHiddenMessage,
         TabVisibleMessage,
+        SetAvatarMessage,
     ],
     Field(discriminator="type"),
 ]
@@ -412,6 +467,15 @@ class PlayerDisqualifiedMessage(BaseModel):
 
     type: Literal["player_disqualified"] = "player_disqualified"
     username: str
+    players: list[PlayerPublicPayload]
+
+
+class AvatarUpdatedMessage(BaseModel):
+    """Broadcast when a player changes their avatar in the lobby."""
+
+    type: Literal["avatar_updated"] = "avatar_updated"
+    username: str
+    avatar: AvatarConfig
     players: list[PlayerPublicPayload]
 
 

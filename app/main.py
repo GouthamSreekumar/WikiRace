@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import hmac
 import ipaddress
+import json
 import math
 import os
 import re
@@ -177,11 +178,26 @@ def minify_js(raw_js: str) -> str:
     return "\n".join(lines)
 
 
-def _build_static_assets() -> tuple[str, dict[str, tuple[bytes, str]]]:
+def _build_static_assets() -> tuple[str, dict[str, tuple[bytes, str]], dict[str, tuple[bytes, str]]]:
     """Read, minify, and content-hash static assets in memory at startup."""
     assets: dict[str, tuple[bytes, str]] = {}
+    unhashed_virtual: dict[str, tuple[bytes, str]] = {}
     index_path = STATIC_DIR / "index.html"
     index_html = index_path.read_text(encoding="utf-8") if index_path.exists() else ""
+
+    avatar_options_path = STATIC_DIR / "avatar_options.json"
+    if avatar_options_path.exists():
+        options_data = json.loads(avatar_options_path.read_text(encoding="utf-8"))
+        options_js = f"window.WikiRaceAvatarOptions={json.dumps(options_data, separators=(',', ':'))};\n"
+        options_bytes = options_js.encode("utf-8")
+        options_hash = hashlib.sha256(options_bytes).hexdigest()[:10]
+        options_rel = f"/static/avatar-options.{options_hash}.js"
+        assets[options_rel] = (options_bytes, "application/javascript; charset=utf-8")
+        unhashed_virtual["/static/avatar-options.js"] = (
+            options_bytes,
+            "application/javascript; charset=utf-8",
+        )
+        index_html = index_html.replace("/static/avatar-options.js", options_rel)
 
     css_path = STATIC_DIR / "style.css"
     if css_path.exists():
@@ -191,15 +207,17 @@ def _build_static_assets() -> tuple[str, dict[str, tuple[bytes, str]]]:
         assets[css_rel] = (css_bytes, "text/css; charset=utf-8")
         index_html = index_html.replace("/static/style.css", css_rel)
 
-    js_path = STATIC_DIR / "app.js"
-    if js_path.exists():
-        js_bytes = minify_js(js_path.read_text(encoding="utf-8")).encode("utf-8")
-        js_hash = hashlib.sha256(js_bytes).hexdigest()[:10]
-        js_rel = f"/static/app.{js_hash}.js"
-        assets[js_rel] = (js_bytes, "application/javascript; charset=utf-8")
-        index_html = index_html.replace("/static/app.js", js_rel)
+    for script_name in ("avatar.js", "app.js"):
+        js_path = STATIC_DIR / script_name
+        if js_path.exists():
+            js_bytes = minify_js(js_path.read_text(encoding="utf-8")).encode("utf-8")
+            js_hash = hashlib.sha256(js_bytes).hexdigest()[:10]
+            stem = script_name[:-3]
+            js_rel = f"/static/{stem}.{js_hash}.js"
+            assets[js_rel] = (js_bytes, "application/javascript; charset=utf-8")
+            index_html = index_html.replace(f"/static/{script_name}", js_rel)
 
-    return index_html, assets
+    return index_html, assets, unhashed_virtual
 
 
 async def _cleanup_loop(room_manager: RoomManager, hub: ConnectionHub) -> None:
@@ -243,7 +261,7 @@ def create_app(
     rate_limit_clock: Callable[[], float] | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
-    index_html, hashed_assets = _build_static_assets()
+    index_html, hashed_assets, virtual_assets = _build_static_assets()
     room_create_limiter = SlidingWindowRateLimiter(
         limit=ROOM_CREATE_RATE_LIMIT,
         window_seconds=RATE_LIMIT_WINDOW_SECONDS,
@@ -331,6 +349,13 @@ def create_app(
                 media_type=media_type,
                 headers={"Cache-Control": "public, max-age=31536000, immutable"},
             )
+        if rel_path in virtual_assets:
+            content, media_type = virtual_assets[rel_path]
+            return Response(
+                content=content,
+                media_type=media_type,
+                headers={"Cache-Control": "no-cache"},
+            )
         wiki_css = getattr(request.app.state, "wiki_stylesheet", None)
         if isinstance(wiki_css, dict) and wiki_css.get("url") == rel_path:
             return Response(
@@ -358,6 +383,11 @@ def create_app(
     async def health() -> dict[str, str]:
         """Lightweight Render health-check endpoint (no Wikipedia calls)."""
         return {"status": "ok"}
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        """Avoid spurious 404 console errors when browsers request /favicon.ico."""
+        return Response(status_code=204)
 
     @app.get("/debug/stats")
     async def debug_stats(
