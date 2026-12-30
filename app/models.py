@@ -37,9 +37,37 @@ class AvatarConfig(BaseModel):
     eye_color: str = AVATAR_DEFAULTS["eye_color"]
     facial_hair: str = AVATAR_DEFAULTS["facial_hair"]
     face_details: str = AVATAR_DEFAULTS["face_details"]
-    accessory: str = AVATAR_DEFAULTS["accessory"]
+    eyewear: str = AVATAR_DEFAULTS["eyewear"]
+    headwear: str = AVATAR_DEFAULTS["headwear"]
+    earrings: str = AVATAR_DEFAULTS["earrings"]
     face_color: str = AVATAR_DEFAULTS["face_color"]
     bg_color: str = AVATAR_DEFAULTS["bg_color"]
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_legacy_accessory(cls, data: object) -> object:
+        """Accept legacy 'accessory' payloads by mapping into eyewear/headwear/earrings/face_details."""
+        if not isinstance(data, dict) or "accessory" not in data:
+            return data
+        copied = dict(data)
+        acc = copied.pop("accessory")
+        legacy_map: dict[str, tuple[str, str] | None] = {
+            "none": None,
+            "round_glasses": ("eyewear", "round_glasses"),
+            "sunglasses": ("eyewear", "sunglasses"),
+            "headband": ("headwear", "headband"),
+            "cap": ("headwear", "cap"),
+            "blush": ("face_details", "blush"),
+            "earrings": ("earrings", "hoops"),
+        }
+        if not isinstance(acc, str) or acc not in legacy_map:
+            raise ValueError(f"Invalid avatar accessory: {acc!r}")
+        mapped = legacy_map[acc]
+        if mapped is not None:
+            field_name, field_val = mapped
+            if field_name not in copied or copied[field_name] == AVATAR_DEFAULTS[field_name]:
+                copied[field_name] = field_val
+        return copied
 
     @model_validator(mode="after")
     def validate_allowlist(self) -> AvatarConfig:

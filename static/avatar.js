@@ -35,6 +35,16 @@
     return { ...DEFAULTS };
   }
 
+  const LEGACY_ACCESSORY_MAP = {
+    none: null,
+    round_glasses: ["eyewear", "round_glasses"],
+    sunglasses: ["eyewear", "sunglasses"],
+    headband: ["headwear", "headband"],
+    cap: ["headwear", "cap"],
+    blush: ["face_details", "blush"],
+    earrings: ["earrings", "hoops"],
+  };
+
   function normalizeAvatar(raw) {
     const out = {};
     const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
@@ -44,6 +54,12 @@
         typeof val === "string" && VALID_SETS[cat.key].has(val)
           ? val
           : DEFAULTS[cat.key];
+    }
+    if (typeof obj.accessory === "string" && Object.prototype.hasOwnProperty.call(LEGACY_ACCESSORY_MAP, obj.accessory)) {
+      const mapped = LEGACY_ACCESSORY_MAP[obj.accessory];
+      if (mapped && (!(mapped[0] in obj) || obj[mapped[0]] === DEFAULTS[mapped[0]])) {
+        out[mapped[0]] = mapped[1];
+      }
     }
     return out;
   }
@@ -179,12 +195,26 @@
 
   const HEADWEAR_RULES = {
     none: { hairClip: "none", clipBackY: null },
-    blush: { hairClip: "none", clipBackY: null },
-    round_glasses: { hairClip: "none", clipBackY: null },
-    sunglasses: { hairClip: "none", clipBackY: null },
-    earrings: { hairClip: "none", clipBackY: null },
     headband: { hairClip: "band_over", clipBackY: null },
+    crown: { hairClip: "band_over", clipBackY: null },
+    halo: { hairClip: "band_over", clipBackY: null },
+    horns: { hairClip: "band_over", clipBackY: null },
+    cat_ears: { hairClip: "band_over", clipBackY: null },
+    bunny_ears: { hairClip: "band_over", clipBackY: null },
+    bow: { hairClip: "band_over", clipBackY: null },
+    headphones: { hairClip: "band_over", clipBackY: null },
+    party_hat: { hairClip: "band_over", clipBackY: null },
     cap: { hairClip: "full_cover", clipBackY: 30.5 },
+    backwards_cap: { hairClip: "full_cover", clipBackY: 30.5 },
+    snapback: { hairClip: "full_cover", clipBackY: 31 },
+    beanie: { hairClip: "full_cover", clipBackY: 31 },
+    turban: { hairClip: "full_cover", clipBackY: 33 },
+    witch_hat: { hairClip: "full_cover", clipBackY: 30 },
+    top_hat: { hairClip: "full_cover", clipBackY: 30 },
+    fedora: { hairClip: "full_cover", clipBackY: 30 },
+    beret: { hairClip: "full_cover", clipBackY: 30.5 },
+    viking: { hairClip: "full_cover", clipBackY: 30.5 },
+    hijab: { hairClip: "hijab_cover", clipBackY: null },
   };
 
   const LAYER_RULES = {
@@ -192,8 +222,10 @@
     headwearRules: HEADWEAR_RULES,
     compatibilityNotes: [
       "full_cover headwear hides front hair and high crown buns while clipping back hair below clipBackY.",
+      "hijab_cover hides both front and back hair while wrapping around the active head shape.",
       "band_over headwear renders over front hair using head width plus hair padding.",
-      "eyewear renders after front hair and before top headwear.",
+      "eyewear renders after front hair and before top headwear, and earrings fit every head earlobe.",
+      "eyewear, headwear, earrings, and face_details can all be combined independently.",
       "mouth renders over lower_facial_hair (beard/goatee) and beneath mustache (handlebar/walrus).",
     ],
   };
@@ -2166,10 +2198,12 @@
     },
   };
 
-  const ACCESSORY_RENDERERS = {
+  const EYEWEAR_RENDERERS = {
     none() {},
-    blush() {},
-    round_glasses(group, _head, _hair, ink) {
+    round_glasses(group, head, ink) {
+      const edgeW = headHalfWidthAtY(head, 49);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
       for (const cx of [38.5, 61.5]) {
         group.appendChild(
           svgEl("circle", {
@@ -2179,12 +2213,13 @@
             fill: "rgba(255,255,255,0.16)",
             stroke: ink,
             "stroke-width": 2.5,
+            "data-part": "eyewear",
           })
         );
       }
       group.appendChild(
         svgEl("path", {
-          d: "M47 50 Q50 48 53 50 M24 49 L30 50 M70 50 L76 49",
+          d: `M47 50 Q50 48 53 50 M${xL} 49 L30 50 M70 50 L${xR} 49`,
           fill: "none",
           stroke: ink,
           "stroke-width": 2.3,
@@ -2192,7 +2227,10 @@
         })
       );
     },
-    sunglasses(group, _head, _hair, ink) {
+    sunglasses(group, head, ink) {
+      const edgeW = headHalfWidthAtY(head, 47.5);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
       for (const x of [29.5, 53]) {
         group.appendChild(
           svgEl("rect", {
@@ -2204,6 +2242,7 @@
             fill: "#161922",
             stroke: ink,
             "stroke-width": 2.3,
+            "data-part": "eyewear",
           })
         );
         group.appendChild(
@@ -2217,7 +2256,7 @@
       }
       group.appendChild(
         svgEl("path", {
-          d: "M47 47.5 L53 47.5 M24 47.5 L29.5 47.5 M70.5 47.5 L76 47.5",
+          d: `M47 47.5 L53 47.5 M${xL} 47.5 L29.5 47.5 M70.5 47.5 L${xR} 47.5`,
           fill: "none",
           stroke: ink,
           "stroke-width": 2.4,
@@ -2225,6 +2264,310 @@
         })
       );
     },
+    square_glasses(group, head, ink) {
+      const edgeW = headHalfWidthAtY(head, 48);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
+      for (const x of [29.5, 53]) {
+        group.appendChild(
+          svgEl("rect", {
+            x,
+            y: 43.2,
+            width: 17.5,
+            height: 13.2,
+            rx: 2,
+            fill: "rgba(255,255,255,0.14)",
+            stroke: ink,
+            "stroke-width": 2.7,
+            "data-part": "eyewear",
+          })
+        );
+      }
+      group.appendChild(
+        svgEl("path", {
+          d: `M47 48 L53 48 M${xL} 48 L29.5 48 M70.5 48 L${xR} 48`,
+          fill: "none",
+          stroke: ink,
+          "stroke-width": 2.4,
+        })
+      );
+    },
+    cat_eye(group, head, ink) {
+      const edgeW = headHalfWidthAtY(head, 47);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: "M27.5 43.5 L47 46 Q46.5 56 38 56 Q29.5 56 27.5 43.5 Z",
+          fill: "rgba(244, 63, 94, 0.22)",
+          stroke: "#be123c",
+          "stroke-width": 2.6,
+          "stroke-linejoin": "round",
+          "data-part": "eyewear",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: "M72.5 43.5 L53 46 Q53.5 56 62 56 Q70.5 56 72.5 43.5 Z",
+          fill: "rgba(244, 63, 94, 0.22)",
+          stroke: "#be123c",
+          "stroke-width": 2.6,
+          "stroke-linejoin": "round",
+          "data-part": "eyewear",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: `M47 47 Q50 45.5 53 47 M${xL} 46 L28.5 45 M71.5 45 L${xR} 46`,
+          fill: "none",
+          stroke: ink,
+          "stroke-width": 2.1,
+        })
+      );
+    },
+    aviators(group, head) {
+      const edgeW = headHalfWidthAtY(head, 47);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
+      for (const [cx, sign] of [
+        [38.5, -1],
+        [61.5, 1],
+      ]) {
+        group.appendChild(
+          svgEl("path", {
+            d: `M${cx - 8.5} 44.5 Q${cx} 43 ${cx + 8.5} 44.5 Q${cx + 8.5} 56.5 ${cx + sign * 2} 57.5 Q${cx - 8.5} 56.5 ${cx - 8.5} 44.5 Z`,
+            fill: "rgba(30, 41, 59, 0.78)",
+            stroke: "#ca8a04",
+            "stroke-width": 2.2,
+            "data-part": "eyewear",
+          })
+        );
+      }
+      group.appendChild(
+        svgEl("path", {
+          d: `M47 44.8 L53 44.8 M47 47.5 Q50 46 53 47.5 M${xL} 46 L30 45.5 M70 45.5 L${xR} 46`,
+          fill: "none",
+          stroke: "#ca8a04",
+          "stroke-width": 2.0,
+        })
+      );
+    },
+    star_shades(group, _head, ink) {
+      for (const cx of [38.5, 61.5]) {
+        group.appendChild(
+          svgEl("path", {
+            d:
+              `M${cx} 39 L${cx + 2.8} 45.5 L${cx + 9.5} 46 L${cx + 4.4} 50.5 ` +
+              `L${cx + 6.2} 57 L${cx} 53.5 L${cx - 6.2} 57 L${cx - 4.4} 50.5 ` +
+              `L${cx - 9.5} 46 L${cx - 2.8} 45.5 Z`,
+            fill: "#fbbf24",
+            stroke: ink,
+            "stroke-width": 2.0,
+            "stroke-linejoin": "round",
+            "data-part": "eyewear",
+          })
+        );
+      }
+      group.appendChild(svgEl("path", { d: "M47 48 L53 48", stroke: ink, "stroke-width": 2.3 }));
+    },
+    heart_shades(group, head, ink) {
+      const edgeW = headHalfWidthAtY(head, 47);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
+      for (const cx of [38.5, 61.5]) {
+        group.appendChild(
+          svgEl("path", {
+            d: `M${cx} 57.5 C${cx - 10} 52 ${cx - 10} 42.5 ${cx - 4.2} 42.5 C${cx - 1.5} 42.5 ${cx} 44.5 ${cx} 46 C${cx} 44.5 ${cx + 1.5} 42.5 ${cx + 4.2} 42.5 C${cx + 10} 42.5 ${cx + 10} 52 ${cx} 57.5 Z`,
+            fill: "#ef4444",
+            stroke: ink,
+            "stroke-width": 2.0,
+            "stroke-linejoin": "round",
+            "data-part": "eyewear",
+          })
+        );
+      }
+      group.appendChild(
+        svgEl("path", {
+          d: `M47 47 L53 47 M${xL} 47 L29.5 47 M70.5 47 L${xR} 47`,
+          fill: "none",
+          stroke: ink,
+          "stroke-width": 2.2,
+        })
+      );
+    },
+    visor(group, head, ink) {
+      const edgeW = headHalfWidthAtY(head, 48);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
+      group.appendChild(
+        svgEl("rect", {
+          x: 27,
+          y: 43,
+          width: 46,
+          height: 12,
+          rx: 5,
+          fill: "#06b6d4",
+          stroke: ink,
+          "stroke-width": 2.4,
+          "data-part": "eyewear",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: `M33 46.5 L50 46.5 M${xL} 48 L27 48 M73 48 L${xR} 48`,
+          fill: "none",
+          stroke: "#ecfeff",
+          "stroke-width": 2.0,
+          "stroke-linecap": "round",
+        })
+      );
+    },
+    monocle(group, head) {
+      const edgeR = +(50 + headHalfWidthAtY(head, 56)).toFixed(2);
+      group.appendChild(
+        svgEl("circle", {
+          cx: 61,
+          cy: 50,
+          r: 8.6,
+          fill: "rgba(255,255,255,0.18)",
+          stroke: "#ca8a04",
+          "stroke-width": 2.5,
+          "data-part": "eyewear",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: `M69.5 52 Q${edgeR - 1} 62 67 74`,
+          fill: "none",
+          stroke: "#ca8a04",
+          "stroke-width": 1.8,
+          "stroke-dasharray": "2 2",
+        })
+      );
+    },
+    goggles(group, head, ink) {
+      const edgeW = headHalfWidthAtY(head, 49);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 49 L73 49 M27 49 L${xR} 49`,
+          stroke: "#78350f",
+          "stroke-width": 4.2,
+        })
+      );
+      for (const cx of [38.5, 61.5]) {
+        group.appendChild(
+          svgEl("circle", {
+            cx,
+            cy: 49.5,
+            r: 9.2,
+            fill: "#38bdf8",
+            stroke: "#ca8a04",
+            "stroke-width": 3.0,
+            "data-part": "eyewear",
+          })
+        );
+        group.appendChild(
+          svgEl("circle", { cx: cx - 2.6, cy: 46.8, r: 2.2, fill: "rgba(255,255,255,0.65)" })
+        );
+      }
+      group.appendChild(svgEl("path", { d: "M47.5 49.5 L52.5 49.5", stroke: ink, "stroke-width": 2.6 }));
+    },
+    eyepatch(group, head, ink) {
+      const xL = +(50 - headHalfWidthAtY(head, 36)).toFixed(2);
+      const xR = +(50 + headHalfWidthAtY(head, 56)).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 35.5 L${xR} 56`,
+          stroke: ink,
+          "stroke-width": 2.6,
+          "stroke-linecap": "round",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: "M53 44.5 Q61 42.5 69 44.5 Q69.5 56 61 56 Q52.5 56 53 44.5 Z",
+          fill: "#111827",
+          stroke: ink,
+          "stroke-width": 2.2,
+          "data-part": "eyewear",
+        })
+      );
+    },
+    shutter_shades(group, head, ink) {
+      const edgeW = headHalfWidthAtY(head, 48);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
+      for (const x of [29.5, 53]) {
+        group.appendChild(
+          svgEl("rect", {
+            x,
+            y: 43.5,
+            width: 17.5,
+            height: 11.5,
+            rx: 2.5,
+            fill: "#f8fafc",
+            stroke: ink,
+            "stroke-width": 2.3,
+            "data-part": "eyewear",
+          })
+        );
+        group.appendChild(
+          svgEl("path", {
+            d: `M${x + 1.5} 47 L${x + 16} 47 M${x + 1.5} 50.8 L${x + 16} 50.8`,
+            stroke: "#0284c7",
+            "stroke-width": 2.0,
+          })
+        );
+      }
+      group.appendChild(
+        svgEl("path", {
+          d: `M47 47.5 L53 47.5 M${xL} 47.5 L29.5 47.5 M70.5 47.5 L${xR} 47.5`,
+          stroke: ink,
+          "stroke-width": 2.2,
+        })
+      );
+    },
+    half_rim(group, head, ink) {
+      const edgeW = headHalfWidthAtY(head, 50);
+      const xL = +(50 - edgeW).toFixed(2);
+      const xR = +(50 + edgeW).toFixed(2);
+      for (const x of [30, 53]) {
+        group.appendChild(
+          svgEl("path", {
+            d: `M${x} 50 L${x + 17} 50 Q${x + 17} 57.5 ${x + 8.5} 57.5 Q${x} 57.5 ${x} 50 Z`,
+            fill: "rgba(255,255,255,0.22)",
+            stroke: ink,
+            "stroke-width": 2.3,
+            "data-part": "eyewear",
+          })
+        );
+      }
+      group.appendChild(
+        svgEl("path", {
+          d: `M47 50.5 L53 50.5 M${xL} 50.5 L30 50.5 M70 50.5 L${xR} 50.5`,
+          stroke: ink,
+          "stroke-width": 2.1,
+        })
+      );
+    },
+    kamina(group, _head, ink) {
+      group.appendChild(
+        svgEl("path", {
+          d: "M19 40 L50 47.5 L81 40 L67.5 56 L50 51.5 L32.5 56 Z",
+          fill: "#f97316",
+          stroke: ink,
+          "stroke-width": 2.3,
+          "stroke-linejoin": "round",
+          "data-part": "eyewear",
+        })
+      );
+    },
+  };
+
+  const HEADWEAR_RENDERERS = {
+    none() {},
     headband(group, head, hair) {
       const hairPad = hair === "none" ? 0 : hair === "curly" ? 3.2 : 2.1;
       const wBot = headHalfWidthAtY(head, 32.5) + hairPad;
@@ -2269,17 +2612,551 @@
         })
       );
     },
-    earrings(group, head) {
+    backwards_cap(group, head) {
+      const halfCap = +Math.max(19.5, headHalfWidthAtY(head, 30.5) + 1.8).toFixed(2);
+      const xL = +(50 - halfCap).toFixed(2);
+      const xR = +(50 + halfCap).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL - 9} 30 Q${xL} 25 ${xL + 3} 30 L${xL + 2} 33 Z`,
+          fill: "#b91c1c",
+          stroke: "#1f2328",
+          "stroke-width": 2.0,
+          "stroke-linejoin": "round",
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 30.5 C${+(xL + 1).toFixed(2)} 12 39 7.5 50 7.5 C61 7.5 ${+(xR - 1).toFixed(2)} 12 ${xR} 30.5 Q50 27.5 ${xL} 30.5 Z`,
+          fill: "#dc2626",
+          stroke: "#1f2328",
+          "stroke-width": 2.2,
+          "stroke-linejoin": "round",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: "M42 29 A8 5 0 0 1 58 29 Z",
+          fill: "#fee2e2",
+          stroke: "#1f2328",
+          "stroke-width": 1.6,
+        })
+      );
+    },
+    snapback(group, head) {
+      const halfCap = +Math.max(20, headHalfWidthAtY(head, 31) + 2).toFixed(2);
+      const xL = +(50 - halfCap).toFixed(2);
+      const xR = +(50 + halfCap).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 31 C${xL + 1} 11 38 7 50 7 C62 7 ${xR - 1} 11 ${xR} 31 Z`,
+          fill: "#7c3aed",
+          stroke: "#1f2328",
+          "stroke-width": 2.2,
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("rect", {
+          x: xL - 2,
+          y: 28,
+          width: halfCap * 2 + 11,
+          height: 5.5,
+          rx: 2.5,
+          fill: "#eab308",
+          stroke: "#1f2328",
+          "stroke-width": 2.0,
+        })
+      );
+    },
+    beanie(group, head) {
+      const halfW = +Math.max(20, headHalfWidthAtY(head, 31) + 2.2).toFixed(2);
+      const xL = +(50 - halfW).toFixed(2);
+      const xR = +(50 + halfW).toFixed(2);
+      group.appendChild(
+        svgEl("circle", {
+          cx: 50,
+          cy: 9.5,
+          r: 5.5,
+          fill: "#d1fae5",
+          stroke: "#1f2328",
+          "stroke-width": 2.0,
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 28 C${xL + 2} 12 39 10 50 10 C61 10 ${xR - 2} 12 ${xR} 28 Z`,
+          fill: "#0f766e",
+          stroke: "#1f2328",
+          "stroke-width": 2.2,
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("rect", {
+          x: xL - 1,
+          y: 25,
+          width: halfW * 2 + 2,
+          height: 7.5,
+          rx: 3.5,
+          fill: "#14b8a6",
+          stroke: "#1f2328",
+          "stroke-width": 2.1,
+        })
+      );
+    },
+    crown(group, head) {
+      const base = +(headTopY(head) + 3.5).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M32 ${base} L30 ${base - 14} L40 ${base - 6} L50 ${base - 18} L60 ${base - 6} L70 ${base - 14} L68 ${base} Q50 ${base + 2} 32 ${base} Z`,
+          fill: "#fbbf24",
+          stroke: "#1f2328",
+          "stroke-width": 2.2,
+          "stroke-linejoin": "round",
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(svgEl("circle", { cx: 50, cy: base - 4.5, r: 2.3, fill: "#ef4444" }));
+    },
+    halo(group, head) {
+      const cy = +(Math.max(8, headTopY(head) - 10)).toFixed(2);
+      group.appendChild(
+        svgEl("ellipse", {
+          cx: 50,
+          cy,
+          rx: 18,
+          ry: 5.2,
+          fill: "none",
+          stroke: "#ca8a04",
+          "stroke-width": 5.5,
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("ellipse", {
+          cx: 50,
+          cy,
+          rx: 18,
+          ry: 5.2,
+          fill: "none",
+          stroke: "#fde047",
+          "stroke-width": 3.0,
+        })
+      );
+    },
+    horns(group, head) {
+      const w32 = Math.max(18, headHalfWidthAtY(head, 32) * 0.72);
+      for (const dir of [-1, 1]) {
+        const bx = +(50 + dir * w32).toFixed(2);
+        const by = 29;
+        group.appendChild(
+          svgEl("path", {
+            d: `M${bx - dir * 3} ${by} Q${bx + dir * 7} ${by - 6} ${bx + dir * 5} ${by - 17} Q${bx + dir * 2} ${by - 8} ${bx + dir * 4} ${by + 1} Z`,
+            fill: "#dc2626",
+            stroke: "#1f2328",
+            "stroke-width": 2.1,
+            "stroke-linejoin": "round",
+            "data-part": "headwear",
+          })
+        );
+      }
+    },
+    cat_ears(group, head) {
+      const top = +(headTopY(head) + 2).toFixed(2);
+      for (const dir of [-1, 1]) {
+        const cx = 50 + dir * 18;
+        group.appendChild(
+          svgEl("path", {
+            d: `M${cx - dir * 6} ${top + 2} L${cx + dir * 5} ${top - 15} L${cx + dir * 9} ${top + 5} Z`,
+            fill: "#334155",
+            stroke: "#1f2328",
+            "stroke-width": 2.1,
+            "stroke-linejoin": "round",
+            "data-part": "headwear",
+          })
+        );
+        group.appendChild(
+          svgEl("path", {
+            d: `M${cx - dir * 2.5} ${top + 1.5} L${cx + dir * 4} ${top - 9} L${cx + dir * 6} ${top + 3} Z`,
+            fill: "#f9a8d4",
+          })
+        );
+      }
+    },
+    bunny_ears(group, head) {
+      const base = +(headTopY(head) + 2.5).toFixed(2);
+      for (const [cx, rot] of [
+        [41, -10],
+        [59, 10],
+      ]) {
+        group.appendChild(
+          svgEl("ellipse", {
+            cx,
+            cy: base - 12,
+            rx: 5.5,
+            ry: 13.5,
+            transform: `rotate(${rot} ${cx} ${base - 12})`,
+            fill: "#f8fafc",
+            stroke: "#1f2328",
+            "stroke-width": 2.1,
+            "data-part": "headwear",
+          })
+        );
+        group.appendChild(
+          svgEl("ellipse", {
+            cx,
+            cy: base - 12,
+            rx: 2.6,
+            ry: 8.5,
+            transform: `rotate(${rot} ${cx} ${base - 12})`,
+            fill: "#fbcfe8",
+          })
+        );
+      }
+    },
+    bow(group, head) {
+      const bx = +(50 - Math.max(15, headHalfWidthAtY(head, 30)) + 2).toFixed(2);
+      const by = 24;
+      group.appendChild(
+        svgEl("path", {
+          d: `M${bx} ${by} L${bx - 9} ${by - 6} L${bx - 8} ${by + 6} Z M${bx} ${by} L${bx + 9} ${by - 6} L${bx + 8} ${by + 6} Z`,
+          fill: "#ec4899",
+          stroke: "#1f2328",
+          "stroke-width": 2.0,
+          "stroke-linejoin": "round",
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("circle", { cx: bx, cy: by, r: 3.0, fill: "#be185d", stroke: "#1f2328", "stroke-width": 1.6 })
+      );
+    },
+    headphones(group, head) {
+      const w52 = headHalfWidthAtY(head, 52);
+      const xL = +(50 - w52 - 1).toFixed(2);
+      const xR = +(50 + w52 + 1).toFixed(2);
+      const top = +(Math.max(8, headTopY(head) - 6)).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 50 C${xL} ${top} ${xR} ${top} ${xR} 50`,
+          fill: "none",
+          stroke: "#334155",
+          "stroke-width": 4.2,
+          "stroke-linecap": "round",
+          "data-part": "headwear",
+        })
+      );
+      for (const cx of [xL, xR]) {
+        group.appendChild(
+          svgEl("rect", {
+            x: cx - 4.2,
+            y: 44,
+            width: 8.4,
+            height: 17,
+            rx: 4,
+            fill: "#ef4444",
+            stroke: "#1f2328",
+            "stroke-width": 2.1,
+          })
+        );
+      }
+    },
+    turban(group, head) {
+      const halfW = +Math.max(22, headHalfWidthAtY(head, 33) + 4).toFixed(2);
+      const xL = +(50 - halfW).toFixed(2);
+      const xR = +(50 + halfW).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 33 C${xL - 3} 14 35 8 50 11 C65 8 ${xR + 3} 14 ${xR} 33 Q50 28 ${xL} 33 Z`,
+          fill: "#f59e0b",
+          stroke: "#1f2328",
+          "stroke-width": 2.2,
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL + 3} 25 Q50 17 ${xR - 3} 25`,
+          fill: "none",
+          stroke: "#b45309",
+          "stroke-width": 2.1,
+        })
+      );
+      group.appendChild(svgEl("circle", { cx: 50, cy: 24, r: 3.5, fill: "#dc2626", stroke: "#1f2328", "stroke-width": 1.6 }));
+    },
+    hijab(group, head) {
+      const w32 = headHalfWidthAtY(head, 32);
+      const w54 = headHalfWidthAtY(head, 54);
+      const chin = headChinY(head);
+      const top = +(headTopY(head) - 6).toFixed(2);
+      const outW = Math.max(w54 + 9, 34);
+      const dOuter =
+        `M${50 - outW} 56 C${50 - outW} ${top + 8} 34 ${top} 50 ${top} ` +
+        `C66 ${top} ${50 + outW} ${top + 8} ${50 + outW} 56 ` +
+        `L${50 + outW + 4} 99 L${50 - outW - 4} 99 Z`;
+      const dInner =
+        `M${50 - w32 + 0.5} 33 Q50 28.5 ${50 + w32 - 0.5} 33 ` +
+        `Q${50 + w54 + 0.5} 54 50 ${chin + 0.5} ` +
+        `Q${50 - w54 - 0.5} 54 ${50 - w32 + 0.5} 33 Z`;
+      group.appendChild(
+        svgEl("path", {
+          d: `${dOuter} ${dInner}`,
+          fill: "#0284c7",
+          "fill-rule": "evenodd",
+          stroke: "#1f2328",
+          "stroke-width": 2.2,
+          "stroke-linejoin": "round",
+          "data-part": "headwear",
+        })
+      );
+    },
+    witch_hat(group, head) {
+      const halfW = +Math.max(25, headHalfWidthAtY(head, 30) + 12).toFixed(2);
+      group.appendChild(
+        svgEl("ellipse", {
+          cx: 50,
+          cy: 30,
+          rx: halfW,
+          ry: 5.5,
+          fill: "#4c1d95",
+          stroke: "#1f2328",
+          "stroke-width": 2.1,
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: "M34 29 L46 6 L64 4 L66 29 Z",
+          fill: "#5b21b6",
+          stroke: "#1f2328",
+          "stroke-width": 2.1,
+          "stroke-linejoin": "round",
+        })
+      );
+      group.appendChild(svgEl("path", { d: "M35.5 25.5 L64.5 25.5", stroke: "#fbbf24", "stroke-width": 3.2 }));
+    },
+    top_hat(group, head) {
+      const halfW = +Math.max(24, headHalfWidthAtY(head, 30) + 9).toFixed(2);
+      group.appendChild(
+        svgEl("ellipse", {
+          cx: 50,
+          cy: 30,
+          rx: halfW,
+          ry: 4.5,
+          fill: "#111827",
+          stroke: "#1f2328",
+          "stroke-width": 2.0,
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("rect", {
+          x: 34,
+          y: 7,
+          width: 32,
+          height: 23,
+          rx: 2,
+          fill: "#1f2937",
+          stroke: "#111827",
+          "stroke-width": 2.1,
+        })
+      );
+      group.appendChild(svgEl("rect", { x: 34.5, y: 24, width: 31, height: 4.2, fill: "#dc2626" }));
+    },
+    fedora(group, head) {
+      const halfW = +Math.max(24, headHalfWidthAtY(head, 30) + 10).toFixed(2);
+      group.appendChild(
+        svgEl("ellipse", {
+          cx: 50,
+          cy: 30,
+          rx: halfW,
+          ry: 4.6,
+          fill: "#a16207",
+          stroke: "#1f2328",
+          "stroke-width": 2.0,
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: "M33 29 L38 11 L50 14 L62 11 L67 29 Z",
+          fill: "#ca8a04",
+          stroke: "#1f2328",
+          "stroke-width": 2.1,
+          "stroke-linejoin": "round",
+        })
+      );
+      group.appendChild(svgEl("rect", { x: 34, y: 24, width: 32, height: 3.8, fill: "#451a03" }));
+    },
+    beret(group, head) {
+      const halfW = +Math.max(21, headHalfWidthAtY(head, 30.5) + 3).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: "M49 9 L51 14",
+          stroke: "#1f2328",
+          "stroke-width": 2.6,
+          "stroke-linecap": "round",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: `M${50 - halfW} 30.5 C${50 - halfW - 6} 16 36 12 52 13 C67 14 ${50 + halfW + 4} 19 ${50 + halfW} 30.5 Z`,
+          fill: "#be123c",
+          stroke: "#1f2328",
+          "stroke-width": 2.2,
+          "data-part": "headwear",
+        })
+      );
+    },
+    party_hat(group, head) {
+      const base = +(headTopY(head) + 3).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M39 ${base} L50 ${base - 22} L61 ${base} Z`,
+          fill: "#3b82f6",
+          stroke: "#1f2328",
+          "stroke-width": 2.1,
+          "stroke-linejoin": "round",
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(svgEl("path", { d: `M43 ${base - 7} L57 ${base - 7}`, stroke: "#fde047", "stroke-width": 2.8 }));
+      group.appendChild(svgEl("circle", { cx: 50, cy: base - 22, r: 3.8, fill: "#fde047", stroke: "#1f2328", "stroke-width": 1.7 }));
+    },
+    viking(group, head) {
+      const halfW = +Math.max(20, headHalfWidthAtY(head, 30.5) + 2).toFixed(2);
+      const xL = +(50 - halfW).toFixed(2);
+      const xR = +(50 + halfW).toFixed(2);
+      for (const dir of [-1, 1]) {
+        const bx = 50 + dir * (halfW - 1);
+        group.appendChild(
+          svgEl("path", {
+            d: `M${bx} 24 Q${bx + dir * 13} 22 ${bx + dir * 11} 7 Q${bx + dir * 6} 16 ${bx - dir * 1} 18 Z`,
+            fill: "#fef3c7",
+            stroke: "#1f2328",
+            "stroke-width": 2.0,
+            "stroke-linejoin": "round",
+          })
+        );
+      }
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 30.5 C${xL + 2} 12 39 9 50 9 C61 9 ${xR - 2} 12 ${xR} 30.5 Z`,
+          fill: "#94a3b8",
+          stroke: "#1f2328",
+          "stroke-width": 2.2,
+          "data-part": "headwear",
+        })
+      );
+      group.appendChild(
+        svgEl("rect", {
+          x: xL - 1,
+          y: 26.5,
+          width: halfW * 2 + 2,
+          height: 5.5,
+          rx: 2,
+          fill: "#ca8a04",
+          stroke: "#1f2328",
+          "stroke-width": 1.9,
+        })
+      );
+    },
+  };
+
+  const EARRINGS_RENDERERS = {
+    none() {},
+    studs(group, head) {
       const earX = headHalfWidthAtY(head, 54);
       for (const cx of [+(50 - earX - 1.5).toFixed(2), +(50 + earX + 1.5).toFixed(2)]) {
         group.appendChild(
           svgEl("circle", {
             cx,
-            cy: 60.5,
-            r: 3.4,
+            cy: 59.5,
+            r: 2.8,
             fill: "#fbbf24",
             stroke: "#1f2328",
-            "stroke-width": 1.9,
+            "stroke-width": 1.8,
+            "data-part": "earrings",
+          })
+        );
+      }
+    },
+    hoops(group, head) {
+      const earX = headHalfWidthAtY(head, 54);
+      for (const cx of [+(50 - earX - 1.6).toFixed(2), +(50 + earX + 1.6).toFixed(2)]) {
+        group.appendChild(
+          svgEl("circle", {
+            cx,
+            cy: 61.5,
+            r: 4.4,
+            fill: "none",
+            stroke: "#f59e0b",
+            "stroke-width": 2.4,
+            "data-part": "earrings",
+          })
+        );
+      }
+    },
+    drops(group, head) {
+      const earX = headHalfWidthAtY(head, 54);
+      for (const cx of [+(50 - earX - 1.6).toFixed(2), +(50 + earX + 1.6).toFixed(2)]) {
+        group.appendChild(svgEl("path", { d: `M${cx} 58 L${cx} 62`, stroke: "#1f2328", "stroke-width": 1.6 }));
+        group.appendChild(
+          svgEl("ellipse", {
+            cx,
+            cy: 64.5,
+            rx: 2.8,
+            ry: 3.8,
+            fill: "#f8fafc",
+            stroke: "#1f2328",
+            "stroke-width": 1.7,
+            "data-part": "earrings",
+          })
+        );
+      }
+    },
+    stars(group, head) {
+      const earX = headHalfWidthAtY(head, 54);
+      for (const cx of [+(50 - earX - 1.6).toFixed(2), +(50 + earX + 1.6).toFixed(2)]) {
+        group.appendChild(
+          svgEl("path", {
+            d: `M${cx} 57.5 L${cx + 1.4} 61 L${cx + 4.8} 62 L${cx + 1.4} 63 L${cx} 66.5 L${cx - 1.4} 63 L${cx - 4.8} 62 L${cx - 1.4} 61 Z`,
+            fill: "#fde047",
+            stroke: "#1f2328",
+            "stroke-width": 1.5,
+            "data-part": "earrings",
+          })
+        );
+      }
+    },
+    hearts(group, head) {
+      const earX = headHalfWidthAtY(head, 54);
+      for (const cx of [+(50 - earX - 1.6).toFixed(2), +(50 + earX + 1.6).toFixed(2)]) {
+        group.appendChild(
+          svgEl("path", {
+            d: `M${cx} 66.5 C${cx - 4.5} 64 ${cx - 4.5} 59.5 ${cx - 2} 59.5 C${cx - 0.8} 59.5 ${cx} 60.5 ${cx} 61.2 C${cx} 60.5 ${cx + 0.8} 59.5 ${cx + 2} 59.5 C${cx + 4.5} 59.5 ${cx + 4.5} 64 ${cx} 66.5 Z`,
+            fill: "#ef4444",
+            stroke: "#1f2328",
+            "stroke-width": 1.5,
+            "data-part": "earrings",
+          })
+        );
+      }
+    },
+    gauges(group, head) {
+      const earX = headHalfWidthAtY(head, 54);
+      for (const cx of [+(50 - earX - 1.2).toFixed(2), +(50 + earX + 1.2).toFixed(2)]) {
+        group.appendChild(
+          svgEl("circle", {
+            cx,
+            cy: 58.5,
+            r: 3.6,
+            fill: "#111827",
+            stroke: "#14b8a6",
+            "stroke-width": 1.8,
+            "data-part": "earrings",
           })
         );
       }
@@ -2534,6 +3411,79 @@
       );
       group.appendChild(g);
     },
+    blush(group) {
+      for (const cx of [31.5, 68.5]) {
+        group.appendChild(
+          svgEl("ellipse", {
+            cx,
+            cy: 58.5,
+            rx: 5.6,
+            ry: 3.0,
+            fill: "#f27d7d",
+            opacity: "0.7",
+            "data-part": "face-detail",
+          })
+        );
+      }
+    },
+    scar_eye(group) {
+      group.appendChild(
+        svgEl("path", {
+          d: "M38.5 34 L40.5 58 M37 40 L41.5 39 M37.5 45 L42 44",
+          fill: "none",
+          stroke: "#991b1b",
+          "stroke-width": 2.2,
+          "stroke-linecap": "round",
+          "data-part": "face-detail",
+        })
+      );
+    },
+    scar_cheek(group) {
+      group.appendChild(
+        svgEl("path", {
+          d: "M61 56 L69.5 62 M68 55 L62.5 63",
+          fill: "none",
+          stroke: "#991b1b",
+          "stroke-width": 2.3,
+          "stroke-linecap": "round",
+          "data-part": "face-detail",
+        })
+      );
+    },
+    paint_tiger(group) {
+      for (const [x1, x2] of [
+        [27.5, 34.5],
+        [72.5, 65.5],
+      ]) {
+        for (const [y1, y2, col] of [
+          [56, 57, "#ea580c"],
+          [59.5, 60, "#1f2328"],
+          [63, 62.5, "#ea580c"],
+        ]) {
+          group.appendChild(
+            svgEl("path", {
+              d: `M${x1} ${y1} L${x2} ${y2}`,
+              stroke: col,
+              "stroke-width": 2.3,
+              "stroke-linecap": "round",
+              "data-part": "face-detail",
+            })
+          );
+        }
+      }
+    },
+    paint_star(group) {
+      group.appendChild(
+        svgEl("path", {
+          d: "M61 39.5 L63.6 46.5 L71 47.5 L65.5 52 L67 59.5 L61 55.5 L55 59.5 L56.5 52 L51 47.5 L58.4 46.5 Z",
+          fill: "#06b6d4",
+          stroke: "#ec4899",
+          "stroke-width": 1.7,
+          "stroke-linejoin": "round",
+          "data-part": "face-detail",
+        })
+      );
+    },
   };
 
   function drawHeadAndEars(group, head, faceColor, ink) {
@@ -2589,8 +3539,9 @@
   function renderAvatarSvg(rawAvatar, sizePx = 32) {
     const avatar = normalizeAvatar(rawAvatar);
     const ink = lineInkForFace(avatar.face_color);
-    const headwearRule = HEADWEAR_RULES[avatar.accessory] || HEADWEAR_RULES.none;
+    const headwearRule = HEADWEAR_RULES[avatar.headwear] || HEADWEAR_RULES.none;
     const isFullCoverHat = headwearRule.hairClip === "full_cover";
+    const isHijab = headwearRule.hairClip === "hijab_cover";
     clipCounter += 1;
     const clipId = `wr-av-clip-${clipCounter}`;
     const hatClipId = `wr-av-hatclip-${clipCounter}`;
@@ -2634,7 +3585,7 @@
     }
 
     const drawBackHair = HAIR_BACK_RENDERERS[avatar.hair];
-    if (drawBackHair && !(isFullCoverHat && CROWN_BACK_HAIRS.has(avatar.hair))) {
+    if (!isHijab && drawBackHair && !(isFullCoverHat && CROWN_BACK_HAIRS.has(avatar.hair))) {
       if (isFullCoverHat) {
         const backWrap = svgEl("g", {
           "clip-path": `url(#${hatClipId})`,
@@ -2647,21 +3598,6 @@
       }
     }
     drawHeadAndEars(clipped, avatar.head, avatar.face_color, ink);
-
-    if (avatar.accessory === "blush") {
-      for (const cx of [32, 68]) {
-        clipped.appendChild(
-          svgEl("ellipse", {
-            cx,
-            cy: 58.5,
-            rx: 5.5,
-            ry: 3,
-            fill: "#f27d7d",
-            opacity: "0.7",
-          })
-        );
-      }
-    }
 
     const lowerFacialSet = new Set([
       "goatee",
@@ -2709,16 +3645,26 @@
       FACIAL_HAIR_RENDERERS.chevron(clipped, avatar.head, hairStyle);
     }
 
-    if (!isFullCoverHat) {
+    if (!isFullCoverHat && !isHijab) {
       const drawFrontHair = HAIR_FRONT_RENDERERS[avatar.hair];
       if (drawFrontHair) {
         drawFrontHair(clipped, avatar.head, hairStyle);
       }
     }
 
-    const drawAccessory = ACCESSORY_RENDERERS[avatar.accessory];
-    if (drawAccessory) {
-      drawAccessory(clipped, avatar.head, avatar.hair, ink);
+    const drawEyewear = EYEWEAR_RENDERERS[avatar.eyewear];
+    if (drawEyewear) {
+      drawEyewear(clipped, avatar.head, ink);
+    }
+
+    const drawEarrings = EARRINGS_RENDERERS[avatar.earrings];
+    if (drawEarrings) {
+      drawEarrings(clipped, avatar.head);
+    }
+
+    const drawHeadwear = HEADWEAR_RENDERERS[avatar.headwear];
+    if (drawHeadwear) {
+      drawHeadwear(clipped, avatar.head, avatar.hair, ink);
     }
 
     svg.appendChild(clipped);
@@ -2749,7 +3695,9 @@
     EYE_COLOR_OPTIONS: CATALOG.eye_color,
     FACIAL_HAIR_OPTIONS: CATALOG.facial_hair,
     FACE_DETAILS_OPTIONS: CATALOG.face_details,
-    ACCESSORY_OPTIONS: CATALOG.accessory,
+    EYEWEAR_OPTIONS: CATALOG.eyewear,
+    HEADWEAR_OPTIONS: CATALOG.headwear,
+    EARRINGS_OPTIONS: CATALOG.earrings,
     FACE_COLOR_OPTIONS: CATALOG.face_color,
     BG_COLOR_OPTIONS: CATALOG.bg_color,
     LAYER_RULES,

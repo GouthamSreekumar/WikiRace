@@ -819,12 +819,21 @@ def test_websocket_avatar_validation_and_persistence() -> None:
                 "bg_color": "#dcfce7",
             }
             alice_av = {
-                **legacy_alice_av,
+                "head": legacy_alice_av["head"],
+                "eyes": legacy_alice_av["eyes"],
+                "eyebrows": legacy_alice_av["eyebrows"],
                 "nose": "none",
+                "mouth": legacy_alice_av["mouth"],
+                "hair": legacy_alice_av["hair"],
                 "hair_color": "#2a262c",
                 "eye_color": "#1b1c1f",
                 "facial_hair": "none",
                 "face_details": "none",
+                "eyewear": "round_glasses",
+                "headwear": "none",
+                "earrings": "none",
+                "face_color": legacy_alice_av["face_color"],
+                "bg_color": legacy_alice_av["bg_color"],
             }
             ws_alice.send_json({"type": "set_avatar", "avatar": legacy_alice_av})
             av_msg = ws_alice.receive_json()

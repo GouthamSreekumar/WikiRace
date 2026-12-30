@@ -893,6 +893,32 @@ async def test_avatar_validation_state_lock_and_rate_limit() -> None:
     with pytest.raises(ValidationError):
         AvatarConfig(hair="mullet_999")
 
+    # Batch 5: independent eyewear (15), headwear (21), earrings (7), face_details (10) & legacy migration
+    assert AvatarConfig(head="oval", accessory="cap").headwear == "cap"
+    assert AvatarConfig(head="oval", accessory="blush").face_details == "blush"
+    assert AvatarConfig(head="oval", accessory="earrings").earrings == "hoops"
+    with pytest.raises(ValidationError):
+        AvatarConfig(accessory="not_valid")
+
+    clock.advance(10.1)
+    combo_b5 = step_b_av.model_copy(
+        update={
+            "eyewear": "aviators",
+            "headwear": "crown",
+            "earrings": "stars",
+            "face_details": "scar_eye",
+        }
+    )
+    await rm.set_avatar(room.code, "bob", combo_b5)
+    assert room.players["bob"].avatar == combo_b5
+    for hw in ("beanie", "halo", "horns", "cat_ears", "bow", "headphones", "turban", "hijab"):
+        await rm.set_avatar(room.code, "bob", combo_b5.model_copy(update={"headwear": hw}))
+    clock.advance(10.1)
+    for ew in ("star_shades", "visor", "monocle", "eyepatch", "kamina"):
+        await rm.set_avatar(room.code, "bob", combo_b5.model_copy(update={"eyewear": ew}))
+    for fd in ("blush", "scar_cheek", "paint_tiger", "paint_star"):
+        await rm.set_avatar(room.code, "bob", combo_b5.model_copy(update={"face_details": fd}))
+
 
 
 

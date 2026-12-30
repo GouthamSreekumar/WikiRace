@@ -10,7 +10,9 @@
     "eye_color": "#1b1c1f",
     "facial_hair": "none",
     "face_details": "none",
-    "accessory": "none",
+    "eyewear": "none",
+    "headwear": "none",
+    "earrings": "none",
     "face_color": "#dfa67b",
     "bg_color": "#dbeafe"
   },
@@ -232,23 +234,78 @@
       "options": [
         { "id": "none", "label": "None" },
         { "id": "freckles", "label": "Freckles" },
+        { "id": "blush", "label": "Blush" },
         { "id": "tears", "label": "Tears" },
         { "id": "sweat", "label": "Sweat Drop" },
-        { "id": "bandage", "label": "Bandage" }
+        { "id": "bandage", "label": "Bandage" },
+        { "id": "scar_eye", "label": "Eye Scar" },
+        { "id": "scar_cheek", "label": "Cheek Scar" },
+        { "id": "paint_tiger", "label": "Face Stripes" },
+        { "id": "paint_star", "label": "Star Paint" }
       ]
     },
     {
-      "key": "accessory",
-      "label": "Extras",
+      "key": "eyewear",
+      "label": "Eyewear",
       "kind": "choice",
       "options": [
         { "id": "none", "label": "None" },
-        { "id": "round_glasses", "label": "Glasses" },
+        { "id": "round_glasses", "label": "Round" },
         { "id": "sunglasses", "label": "Shades" },
+        { "id": "square_glasses", "label": "Square" },
+        { "id": "cat_eye", "label": "Cat-Eye" },
+        { "id": "aviators", "label": "Aviators" },
+        { "id": "star_shades", "label": "Star Shades" },
+        { "id": "heart_shades", "label": "Heart Shades" },
+        { "id": "visor", "label": "Cyber Visor" },
+        { "id": "monocle", "label": "Monocle" },
+        { "id": "goggles", "label": "Goggles" },
+        { "id": "eyepatch", "label": "Eyepatch" },
+        { "id": "shutter_shades", "label": "Shutter" },
+        { "id": "half_rim", "label": "Readers" },
+        { "id": "kamina", "label": "Spike Shades" }
+      ]
+    },
+    {
+      "key": "headwear",
+      "label": "Headwear",
+      "kind": "choice",
+      "options": [
+        { "id": "none", "label": "None" },
         { "id": "headband", "label": "Headband" },
         { "id": "cap", "label": "Cap" },
-        { "id": "blush", "label": "Blush" },
-        { "id": "earrings", "label": "Earrings" }
+        { "id": "backwards_cap", "label": "Back Cap" },
+        { "id": "snapback", "label": "Flat Brim" },
+        { "id": "beanie", "label": "Beanie" },
+        { "id": "crown", "label": "Crown" },
+        { "id": "halo", "label": "Halo" },
+        { "id": "horns", "label": "Horns" },
+        { "id": "cat_ears", "label": "Cat Ears" },
+        { "id": "bunny_ears", "label": "Bunny Ears" },
+        { "id": "bow", "label": "Hair Bow" },
+        { "id": "headphones", "label": "Headphones" },
+        { "id": "turban", "label": "Turban" },
+        { "id": "hijab", "label": "Hijab" },
+        { "id": "witch_hat", "label": "Wizard Hat" },
+        { "id": "top_hat", "label": "Top Hat" },
+        { "id": "fedora", "label": "Fedora" },
+        { "id": "beret", "label": "Beret" },
+        { "id": "party_hat", "label": "Party Hat" },
+        { "id": "viking", "label": "Viking Helm" }
+      ]
+    },
+    {
+      "key": "earrings",
+      "label": "Earrings",
+      "kind": "choice",
+      "options": [
+        { "id": "none", "label": "None" },
+        { "id": "studs", "label": "Studs" },
+        { "id": "hoops", "label": "Hoops" },
+        { "id": "drops", "label": "Pearl Drops" },
+        { "id": "stars", "label": "Stars" },
+        { "id": "hearts", "label": "Hearts" },
+        { "id": "gauges", "label": "Plugs" }
       ]
     },
     {

@@ -574,6 +574,29 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                   const longCapSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), hair: 'long_straight', accessory: 'cap' }, 128);
                   const longCapClippedBack = Boolean(longCapSvg.querySelector('[data-part="hair-back-clipped"]'));
 
+                  const comboB5Svg = av.renderAvatarSvg({
+                    ...av.defaultAvatar(),
+                    hair: 'long_wavy',
+                    eyewear: 'aviators',
+                    headwear: 'crown',
+                    earrings: 'stars',
+                    face_details: 'scar_eye',
+                  }, 128);
+                  const hijabSvg = av.renderAvatarSvg({
+                    ...av.defaultAvatar(),
+                    hair: 'afro',
+                    headwear: 'hijab',
+                  }, 128);
+                  const legacyMigrated = av.normalizeAvatar({
+                    head: 'oval',
+                    accessory: 'cap',
+                  });
+                  const b5EyewearCount = comboB5Svg.querySelectorAll('[data-part="eyewear"]').length;
+                  const b5HeadwearCount = comboB5Svg.querySelectorAll('[data-part="headwear"]').length;
+                  const b5EarringsCount = comboB5Svg.querySelectorAll('[data-part="earrings"]').length;
+                  const b5DetailCount = comboB5Svg.querySelectorAll('[data-part="face-detail"]').length;
+                  const hijabHidesFrontHair = !hijabSvg.querySelector('[data-part="hair-front"]');
+
                   const fallbackBad = av.normalizeAvatar({ head: 'bad_id', hair: 'x', unknown_key: 123 });
                   const fallbackPartial = av.normalizeAvatar({ head: 'oval' });
                   const fallbackNull = av.normalizeAvatar(null);
@@ -593,7 +616,9 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                       eye_color: av.EYE_COLOR_OPTIONS.length,
                       facial_hair: av.FACIAL_HAIR_OPTIONS.length,
                       face_details: av.FACE_DETAILS_OPTIONS.length,
-                      accessory: av.ACCESSORY_OPTIONS.length,
+                      eyewear: av.EYEWEAR_OPTIONS.length,
+                      headwear: av.HEADWEAR_OPTIONS.length,
+                      earrings: av.EARRINGS_OPTIONS.length,
                       face_color: av.FACE_COLOR_OPTIONS.length,
                       bg_color: av.BG_COLOR_OPTIONS.length,
                     },
@@ -602,7 +627,15 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                     hasNoneHair: av.HAIR_OPTIONS.some((o) => o.id === 'none'),
                     hasNoneFacialHair: av.FACIAL_HAIR_OPTIONS.some((o) => o.id === 'none'),
                     hasNoneFaceDetails: av.FACE_DETAILS_OPTIONS.some((o) => o.id === 'none'),
-                    hasNoneAcc: av.ACCESSORY_OPTIONS.some((o) => o.id === 'none'),
+                    hasNoneEyewear: av.EYEWEAR_OPTIONS.some((o) => o.id === 'none'),
+                    hasNoneHeadwear: av.HEADWEAR_OPTIONS.some((o) => o.id === 'none'),
+                    hasNoneEarrings: av.EARRINGS_OPTIONS.some((o) => o.id === 'none'),
+                    legacyCapMigrated: legacyMigrated.headwear,
+                    b5EyewearCount,
+                    b5HeadwearCount,
+                    b5EarringsCount,
+                    b5DetailCount,
+                    hijabHidesFrontHair,
                     noneBrowParts,
                     unibrowParts,
                     nosePartsCount,
@@ -677,8 +710,10 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                 "hair_color": 20,
                 "eye_color": 10,
                 "facial_hair": 12,
-                "face_details": 5,
-                "accessory": 7,
+                "face_details": 10,
+                "eyewear": 15,
+                "headwear": 21,
+                "earrings": 7,
                 "face_color": 20,
                 "bg_color": 25,
             }
@@ -687,7 +722,15 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["hasNoneHair"] is True
             assert res["hasNoneFacialHair"] is True
             assert res["hasNoneFaceDetails"] is True
-            assert res["hasNoneAcc"] is True
+            assert res["hasNoneEyewear"] is True
+            assert res["hasNoneHeadwear"] is True
+            assert res["hasNoneEarrings"] is True
+            assert res["legacyCapMigrated"] == "cap"
+            assert res["b5EyewearCount"] >= 1
+            assert res["b5HeadwearCount"] == 1
+            assert res["b5EarringsCount"] == 2
+            assert res["b5DetailCount"] == 1
+            assert res["hijabHidesFrontHair"] is True
             assert res["noneBrowParts"] == 0
             assert res["unibrowParts"] == 1
             assert res["nosePartsCount"] == 1
@@ -708,18 +751,18 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["allFacialHairMouthCombosValid"] is True
             assert res["allFacialHairHeadCombosValid"] is True
             assert res["hairHeadsCount"] == 300
-            assert res["accHeadsCount"] == 70
+            assert res["accHeadsCount"] == 129
             assert res["headwearCount"] == 180
             assert res["exprCount"] == 65
             assert res["colorsCount"] == 25
             assert res["facialHairGridCount"] == 384
-            assert res["detailsGridCount"] == 10
-            assert res["matrixInitCount"] == 1940
+            assert res["detailsGridCount"] == 20
+            assert res["matrixInitCount"] == 2350
             assert res["filteredEyeCount"] == 10
             assert res["filteredBgCount"] == 25
-            assert res["cardsLen"] == 2989
-            assert res["cardsAfter"] == 2989
-            assert res["renderedSvgCount"] == 5978
+            assert res["cardsLen"] == 3468
+            assert res["cardsAfter"] == 3468
+            assert res["renderedSvgCount"] == 6936
             assert "10 heads, 20 eyes" in res["summaryText"]
             assert res["scriptOrderValid"] is True
             assert res["widths32All32"] is True
@@ -743,8 +786,8 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["fallbackPartialNose"] == "none"
             assert res["fallbackPartialFacialHair"] == "none"
             assert res["fallbackPartialDetails"] == "none"
-            assert res["fallbackNullKeys"] == 13
-            assert res["categoriesCount"] == 13
+            assert res["fallbackNullKeys"] == 15
+            assert res["categoriesCount"] == 15
             assert res["cspViolations"] == []
     finally:
         if browser_proc is not None:
@@ -861,9 +904,9 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 msg_id=3,
             )
             assert init_res["hasPreview"] is True
-            assert init_res["savedKeys"] == 13
+            assert init_res["savedKeys"] == 15
 
-            # Corrupt storage -> reload falls back to random valid 13-key avatar
+            # Corrupt storage -> reload falls back to random valid 15-key avatar
             await _cdp_eval(
                 cdp,
                 "(() => { localStorage.setItem('wikirace_avatar', '{not-json'); return true; })()",
@@ -883,7 +926,7 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 """,
                 msg_id=6,
             )
-            assert corrupt_res["validLen"] == 13
+            assert corrupt_res["validLen"] == 15
             assert corrupt_res["hasSvg"] is True
 
             # Partial / unknown fields -> normalize falls back missing/bad fields to DEFAULTS

@@ -10,7 +10,8 @@
     `${av.NOSE_OPTIONS.length - 1} noses (+none), ${av.MOUTH_OPTIONS.length} mouths, ${av.HAIR_OPTIONS.length - 1} hairstyles (+none), ` +
     `${av.HAIR_COLOR_OPTIONS.length} hair colours, ${av.EYE_COLOR_OPTIONS.length} eye colours, ` +
     `${av.FACIAL_HAIR_OPTIONS.length - 1} facial hair (+none), ${av.FACE_DETAILS_OPTIONS.length - 1} face details (+none), ` +
-    `${av.ACCESSORY_OPTIONS.length - 1} accessories (+none), ${av.FACE_COLOR_OPTIONS.length} face colours, ` +
+    `${av.EYEWEAR_OPTIONS.length - 1} eyewear (+none), ${av.HEADWEAR_OPTIONS.length - 1} headwear (+none), ` +
+    `${av.EARRINGS_OPTIONS.length - 1} earrings (+none), ${av.FACE_COLOR_OPTIONS.length} face colours, ` +
     `${av.BG_COLOR_OPTIONS.length} background colours.`;
 
   function createPairCard(label, avatar) {
@@ -37,7 +38,7 @@
 
     const meta = document.createElement("div");
     meta.className = "avatar-test-meta mono";
-    meta.textContent = `${avatar.head} / ${avatar.hair} / ${avatar.eyes} / ${avatar.mouth} / ${avatar.accessory}`;
+    meta.textContent = `${avatar.head} / ${avatar.hair} / ${avatar.eyes} / ${avatar.mouth} / ${avatar.eyewear} / ${avatar.headwear}`;
 
     card.appendChild(pair);
     card.appendChild(caption);
@@ -48,17 +49,23 @@
   function renderGrids() {
     const darkGrid = document.getElementById("avatar-dark-grid");
     darkGrid.innerHTML = "";
-    const darkFaces = av.FACE_COLOR_OPTIONS.slice(-3);
+    const darkFaces = [
+      { id: "#754524", label: "Chestnut" },
+      { id: "#4c2b16", label: "Espresso" },
+      { id: "#2d1a10", label: "Deep Umber" },
+    ];
     darkFaces.forEach((fc, idx) => {
       const sample = {
         head: av.HEAD_OPTIONS[idx % av.HEAD_OPTIONS.length].id,
         eyes: av.EYE_OPTIONS[(idx + 1) % av.EYE_OPTIONS.length].id,
         eyebrows: av.EYEBROW_OPTIONS[(idx + 1) % av.EYEBROW_OPTIONS.length].id,
         mouth: av.MOUTH_OPTIONS[(idx + 2) % av.MOUTH_OPTIONS.length].id,
-        hair: av.HAIR_OPTIONS[(idx + 2) % av.HAIR_OPTIONS.length].id,
-        accessory: av.ACCESSORY_OPTIONS[(idx + 1) % av.ACCESSORY_OPTIONS.length].id,
+        hair: av.HAIR_OPTIONS[(idx + 3) % av.HAIR_OPTIONS.length].id,
+        eyewear: av.EYEWEAR_OPTIONS[(idx + 1) % av.EYEWEAR_OPTIONS.length].id,
+        headwear: "none",
+        earrings: av.EARRINGS_OPTIONS[(idx + 1) % av.EARRINGS_OPTIONS.length].id,
         face_color: fc.id,
-        bg_color: av.BG_COLOR_OPTIONS[idx % av.BG_COLOR_OPTIONS.length].id,
+        bg_color: av.BG_COLOR_OPTIONS[(idx + 1) % av.BG_COLOR_OPTIONS.length].id,
       };
       darkGrid.appendChild(createPairCard(`${fc.label} (${fc.id})`, sample));
     });
@@ -72,7 +79,6 @@
             ...av.defaultAvatar(),
             head: head.id,
             hair: hair.id,
-            accessory: "none",
           })
         );
       }
@@ -80,14 +86,31 @@
 
     const accHeadsGrid = document.getElementById("avatar-acc-heads-grid");
     accHeadsGrid.innerHTML = "";
-    for (const acc of av.ACCESSORY_OPTIONS) {
-      for (const head of av.HEAD_OPTIONS) {
+    for (const head of av.HEAD_OPTIONS.slice(0, 3)) {
+      for (const ew of av.EYEWEAR_OPTIONS) {
         accHeadsGrid.appendChild(
-          createPairCard(`${acc.label} + ${head.label}`, {
+          createPairCard(`Eyewear: ${ew.label} + ${head.label}`, {
             ...av.defaultAvatar(),
             head: head.id,
-            hair: "parted",
-            accessory: acc.id,
+            eyewear: ew.id,
+          })
+        );
+      }
+      for (const hw of av.HEADWEAR_OPTIONS) {
+        accHeadsGrid.appendChild(
+          createPairCard(`Headwear: ${hw.label} + ${head.label}`, {
+            ...av.defaultAvatar(),
+            head: head.id,
+            headwear: hw.id,
+          })
+        );
+      }
+      for (const er of av.EARRINGS_OPTIONS) {
+        accHeadsGrid.appendChild(
+          createPairCard(`Earrings: ${er.label} + ${head.label}`, {
+            ...av.defaultAvatar(),
+            head: head.id,
+            earrings: er.id,
           })
         );
       }
@@ -97,13 +120,13 @@
     headwearGrid.innerHTML = "";
     for (const head of av.HEAD_OPTIONS.slice(0, 3)) {
       for (const hair of av.HAIR_OPTIONS) {
-        for (const headwear of ["cap", "headband"]) {
+        for (const hw of ["cap", "headband"]) {
           headwearGrid.appendChild(
-            createPairCard(`${head.label} / ${hair.label} + ${headwear}`, {
+            createPairCard(`${head.label} / ${hair.label} + ${hw}`, {
               ...av.defaultAvatar(),
               head: head.id,
               hair: hair.id,
-              accessory: headwear,
+              headwear: hw,
             })
           );
         }
@@ -119,7 +142,10 @@
         eyebrows: av.EYEBROW_OPTIONS[i % av.EYEBROW_OPTIONS.length].id,
         mouth: av.MOUTH_OPTIONS[i % av.MOUTH_OPTIONS.length].id,
         hair: av.HAIR_OPTIONS[i % av.HAIR_OPTIONS.length].id,
-        accessory: av.ACCESSORY_OPTIONS[i % av.ACCESSORY_OPTIONS.length].id,
+        eyewear: av.EYEWEAR_OPTIONS[i % av.EYEWEAR_OPTIONS.length].id,
+        headwear: av.HEADWEAR_OPTIONS[i % av.HEADWEAR_OPTIONS.length].id,
+        earrings: av.EARRINGS_OPTIONS[i % av.EARRINGS_OPTIONS.length].id,
+        face_details: av.FACE_DETAILS_OPTIONS[i % av.FACE_DETAILS_OPTIONS.length].id,
         face_color: av.FACE_COLOR_OPTIONS[i % av.FACE_COLOR_OPTIONS.length].id,
         bg_color: av.BG_COLOR_OPTIONS[i % av.BG_COLOR_OPTIONS.length].id,
       };
