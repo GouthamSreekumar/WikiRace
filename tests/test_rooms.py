@@ -853,6 +853,18 @@ async def test_avatar_validation_state_lock_and_rate_limit() -> None:
     with pytest.raises(ValidationError):
         AvatarConfig(eye_color="#123456")
 
+    # Batch 2: two-tone hair, gradient/transparent backgrounds, and fun skin colours
+    clock.advance(10.1)
+    for hc in ("split_bw", "ombre_sunset"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"hair_color": hc}))
+    for bg in ("transparent", "grad_sunrise", "grad_cosmos"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"bg_color": bg}))
+    await rm.set_avatar(
+        room.code,
+        "bob",
+        step_b_av.model_copy(update={"face_color": "#a7f3d0", "eye_color": "#06b6d4"}),
+    )
+
 
 
 

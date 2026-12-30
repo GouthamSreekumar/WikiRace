@@ -501,6 +501,22 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                   const capHasClippedBack = Boolean(capBobSvg.querySelector('[data-part="hair-back-clipped"]'));
                   const capHidesFrontHair = !capBobSvg.querySelector('[data-part="hair-front"]');
 
+                  const twoToneGradSvg = av.renderAvatarSvg({
+                    ...av.defaultAvatar(),
+                    hair: 'parted',
+                    hair_color: 'split_bw',
+                    bg_color: 'grad_sunrise',
+                  }, 128);
+                  const transparentSvg = av.renderAvatarSvg({
+                    ...av.defaultAvatar(),
+                    bg_color: 'transparent',
+                  }, 128);
+                  const twoToneHairFill = twoToneGradSvg.querySelector('[data-part="hair-front"]')?.getAttribute('fill') || '';
+                  const gradBgFill = twoToneGradSvg.querySelector('[data-part="backdrop"]')?.getAttribute('fill') || '';
+                  const hasTransparentBackdrop = Boolean(transparentSvg.querySelector('[data-part="backdrop"]'));
+                  const cobaltSkinInk = av.lineInkForFace('#2563eb');
+                  const mintSkinInk = av.lineInkForFace('#a7f3d0');
+
                   // Filter matrix test
                   const catSel = document.getElementById('filter-category');
                   const headSel = document.getElementById('filter-head');
@@ -508,6 +524,10 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                   headSel.value = 'oval';
                   catSel.dispatchEvent(new Event('change'));
                   const filteredEyeCount = document.querySelectorAll('#avatar-matrix-grid .avatar-test-card').length;
+                  catSel.value = 'bg_color';
+                  headSel.value = 'square';
+                  catSel.dispatchEvent(new Event('change'));
+                  const filteredBgCount = document.querySelectorAll('#avatar-matrix-grid .avatar-test-card').length;
                   catSel.value = 'all';
                   headSel.value = 'all';
                   catSel.dispatchEvent(new Event('change'));
@@ -567,9 +587,15 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                     hasEyeBlue,
                     capHasClippedBack,
                     capHidesFrontHair,
+                    twoToneHairFill,
+                    gradBgFill,
+                    hasTransparentBackdrop,
+                    cobaltSkinInk,
+                    mintSkinInk,
                     hatRuleMode: av.LAYER_RULES?.headwearRules?.cap?.hairClip,
                     matrixInitCount,
                     filteredEyeCount,
+                    filteredBgCount,
                     allBeardsFitHead,
                     allFacialHairMouthCombosValid,
                     cardsLen: cards.length,
@@ -619,13 +645,13 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                 "eyebrows": 8,
                 "mouth": 12,
                 "hair": 7,
-                "hair_color": 6,
-                "eye_color": 6,
+                "hair_color": 20,
+                "eye_color": 10,
                 "facial_hair": 5,
                 "face_details": 5,
                 "accessory": 7,
-                "face_color": 12,
-                "bg_color": 12,
+                "face_color": 20,
+                "bg_color": 25,
             }
             assert res["hasNoneBrows"] is True
             assert res["hasNoneHair"] is True
@@ -639,6 +665,11 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["hasEyeBlue"] is True
             assert res["capHasClippedBack"] is True
             assert res["capHidesFrontHair"] is True
+            assert res["twoToneHairFill"].startswith("url(#wr-av-hgrad-")
+            assert res["gradBgFill"].startswith("url(#wr-av-bggrad-")
+            assert res["hasTransparentBackdrop"] is False
+            assert res["cobaltSkinInk"] == "#f4efe6"
+            assert res["mintSkinInk"] == "#1f2328"
             assert res["hatRuleMode"] == "full_cover"
             assert res["allBeardsFitHead"] is True
             assert res["allFacialHairMouthCombosValid"] is True
@@ -646,15 +677,16 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["accHeadsCount"] == 21
             assert res["headwearCount"] == 42
             assert res["exprCount"] == 30
-            assert res["colorsCount"] == 12
+            assert res["colorsCount"] == 25
             assert res["facialHairGridCount"] == 63
             assert res["detailsGridCount"] == 10
-            assert res["matrixInitCount"] == 270
-            assert res["filteredEyeCount"] == 6
-            assert res["cardsLen"] == 484
-            assert res["cardsAfter"] == 484
-            assert res["renderedSvgCount"] == 968
-            assert "6 hair colours, 6 eye colours" in res["summaryText"]
+            assert res["matrixInitCount"] == 387
+            assert res["filteredEyeCount"] == 10
+            assert res["filteredBgCount"] == 25
+            assert res["cardsLen"] == 614
+            assert res["cardsAfter"] == 614
+            assert res["renderedSvgCount"] == 1228
+            assert "20 hair colours, 10 eye colours" in res["summaryText"]
             assert res["scriptOrderValid"] is True
             assert res["widths32All32"] is True
             assert res["widths128All128"] is True

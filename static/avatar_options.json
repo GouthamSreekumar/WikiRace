@@ -94,12 +94,26 @@
       "label": "Hair Color",
       "kind": "color",
       "options": [
+        { "id": "#111827", "label": "Midnight" },
         { "id": "#2a262c", "label": "Onyx" },
         { "id": "#5c3a21", "label": "Chestnut" },
+        { "id": "#78350f", "label": "Espresso" },
         { "id": "#b45309", "label": "Ginger" },
+        { "id": "#ea580c", "label": "Copper" },
         { "id": "#e6b84c", "label": "Golden Blonde" },
+        { "id": "#fef08a", "label": "Platinum" },
+        { "id": "#d9d9e3", "label": "Silver" },
+        { "id": "#f8fafc", "label": "Snow White" },
         { "id": "#dc2626", "label": "Crimson" },
-        { "id": "#2563eb", "label": "Cobalt" }
+        { "id": "#ec4899", "label": "Bubblegum" },
+        { "id": "#9333ea", "label": "Grape" },
+        { "id": "#2563eb", "label": "Cobalt" },
+        { "id": "#14b8a6", "label": "Teal" },
+        { "id": "split_bw", "label": "Split B&W", "stops": ["#1f2328", "#f8fafc"], "mode": "split" },
+        { "id": "split_pink_cyan", "label": "Cotton Candy", "stops": ["#ec4899", "#06b6d4"], "mode": "split" },
+        { "id": "ombre_sunset", "label": "Sunset Fade", "stops": ["#b91c1c", "#facc15"], "mode": "ombre" },
+        { "id": "ombre_neon", "label": "Midnight Mint", "stops": ["#1e1b4b", "#34d399"], "mode": "ombre" },
+        { "id": "ombre_violet", "label": "Berry Rose", "stops": ["#6d28d9", "#f472b6"], "mode": "ombre" }
       ]
     },
     {
@@ -109,10 +123,14 @@
       "options": [
         { "id": "#1b1c1f", "label": "Onyx" },
         { "id": "#5c3a21", "label": "Warm Brown" },
-        { "id": "#2563eb", "label": "Ocean Blue" },
+        { "id": "#ca8a04", "label": "Amber" },
         { "id": "#16a34a", "label": "Emerald" },
+        { "id": "#06b6d4", "label": "Ice Cyan" },
+        { "id": "#2563eb", "label": "Ocean Blue" },
         { "id": "#9333ea", "label": "Violet" },
-        { "id": "#ca8a04", "label": "Amber" }
+        { "id": "#ec4899", "label": "Rose Pink" },
+        { "id": "#dc2626", "label": "Ruby Red" },
+        { "id": "#64748b", "label": "Steel Grey" }
       ]
     },
     {
@@ -169,7 +187,15 @@
         { "id": "#754524", "label": "Chestnut" },
         { "id": "#5d361d", "label": "Mocha" },
         { "id": "#4c2b16", "label": "Espresso" },
-        { "id": "#2d1a10", "label": "Deep Umber" }
+        { "id": "#2d1a10", "label": "Deep Umber" },
+        { "id": "#a7f3d0", "label": "Mint Alien" },
+        { "id": "#34d399", "label": "Emerald" },
+        { "id": "#93c5fd", "label": "Frost Blue" },
+        { "id": "#2563eb", "label": "Cobalt" },
+        { "id": "#c4b5fd", "label": "Lavender" },
+        { "id": "#f9a8d4", "label": "Bubblegum" },
+        { "id": "#fde047", "label": "Solar Gold" },
+        { "id": "#94a3b8", "label": "Silver Bot" }
       ]
     },
     {
@@ -177,6 +203,7 @@
       "label": "Backdrop",
       "kind": "color",
       "options": [
+        { "id": "transparent", "label": "Transparent" },
         { "id": "#dbeafe", "label": "Sky" },
         { "id": "#dcfce7", "label": "Mint" },
         { "id": "#fef3c7", "label": "Butter" },
@@ -188,7 +215,19 @@
         { "id": "#fed7aa", "label": "Peach" },
         { "id": "#d9f99d", "label": "Lime" },
         { "id": "#c7d2fe", "label": "Periwinkle" },
-        { "id": "#f5d0fe", "label": "Orchid" }
+        { "id": "#f5d0fe", "label": "Orchid" },
+        { "id": "#fef08a", "label": "Lemon" },
+        { "id": "#fbcfe8", "label": "Blossom" },
+        { "id": "#14532d", "label": "Deep Forest" },
+        { "id": "#0f172a", "label": "Night Sky" },
+        { "id": "grad_sunrise", "label": "Sunrise", "gradient": ["#fef08a", "#fb7185"] },
+        { "id": "grad_ocean", "label": "Ocean", "gradient": ["#38bdf8", "#1d4ed8"] },
+        { "id": "grad_aurora", "label": "Aurora", "gradient": ["#34d399", "#6366f1"] },
+        { "id": "grad_candy", "label": "Candy", "gradient": ["#f9a8d4", "#93c5fd"] },
+        { "id": "grad_sunset", "label": "Dusk", "gradient": ["#fb923c", "#7c3aed"] },
+        { "id": "grad_lavender", "label": "Dream", "gradient": ["#e9d5ff", "#a5f3fc"] },
+        { "id": "grad_mint", "label": "Meadow", "gradient": ["#bbf7d0", "#fef08a"] },
+        { "id": "grad_cosmos", "label": "Cosmos", "gradient": ["#0f172a", "#7e22ce"] }
       ]
     }
   ]

@@ -10,6 +10,9 @@
   const CATEGORIES = schema.categories;
   const DEFAULTS = { ...schema.defaults };
   const CATALOG = Object.fromEntries(CATEGORIES.map((cat) => [cat.key, cat.options]));
+  const OPTION_MAPS = Object.fromEntries(
+    CATEGORIES.map((cat) => [cat.key, Object.fromEntries(cat.options.map((opt) => [opt.id, opt]))])
+  );
   const VALID_SETS = Object.fromEntries(
     CATEGORIES.map((cat) => [cat.key, new Set(cat.options.map((opt) => opt.id))])
   );
@@ -60,11 +63,50 @@
     return hexRelativeLuminance(faceHex) < 0.16 ? "#f4efe6" : "#1f2328";
   }
 
-  function hairStyleForFace(faceHex, hairColorHex = DEFAULTS.hair_color) {
+  function hairStyleForFace(faceHex, hairColorId = DEFAULTS.hair_color, defsEl = null, gradId = "") {
     const faceLum = hexRelativeLuminance(faceHex);
+    const opt = OPTION_MAPS.hair_color ? OPTION_MAPS.hair_color[hairColorId] : null;
+    if (opt && Array.isArray(opt.stops) && opt.stops.length >= 2) {
+      let fillRef = opt.stops[0];
+      if (defsEl && gradId) {
+        const isSplit = opt.mode === "split";
+        const lg = svgEl("linearGradient", {
+          id: gradId,
+          x1: "0%",
+          y1: "0%",
+          x2: isSplit ? "100%" : "0%",
+          y2: isSplit ? "0%" : "100%",
+        });
+        if (isSplit) {
+          lg.appendChild(svgEl("stop", { offset: "0%", "stop-color": opt.stops[0] }));
+          lg.appendChild(svgEl("stop", { offset: "50%", "stop-color": opt.stops[0] }));
+          lg.appendChild(svgEl("stop", { offset: "50%", "stop-color": opt.stops[1] }));
+          lg.appendChild(svgEl("stop", { offset: "100%", "stop-color": opt.stops[1] }));
+        } else {
+          lg.appendChild(svgEl("stop", { offset: "0%", "stop-color": opt.stops[0] }));
+          lg.appendChild(svgEl("stop", { offset: "100%", "stop-color": opt.stops[1] }));
+        }
+        defsEl.appendChild(lg);
+        fillRef = `url(#${gradId})`;
+      }
+      const minLum = Math.min(hexRelativeLuminance(opt.stops[0]), hexRelativeLuminance(opt.stops[1]));
+      if (faceLum < 0.16 && minLum < 0.08) {
+        return {
+          fill: fillRef,
+          stroke: "rgba(244, 239, 230, 0.45)",
+          strokeWidth: 1.7,
+        };
+      }
+      return {
+        fill: fillRef,
+        stroke: faceLum < 0.16 ? "#f4efe6" : "#1f2328",
+        strokeWidth: 2.3,
+      };
+    }
+
     const chosenHair =
-      typeof hairColorHex === "string" && /^#[0-9a-fA-F]{6}$/.test(hairColorHex)
-        ? hairColorHex
+      typeof hairColorId === "string" && /^#[0-9a-fA-F]{6}$/.test(hairColorId)
+        ? hairColorId
         : DEFAULTS.hair_color;
     const hairLum = hexRelativeLuminance(chosenHair);
     if (faceLum < 0.16 && hairLum < 0.08) {
@@ -79,6 +121,27 @@
       stroke: faceLum < 0.16 ? "#f4efe6" : "#1f2328",
       strokeWidth: 2.3,
     };
+  }
+
+  function resolveBackgroundFill(bgId, defsEl, gradId) {
+    if (bgId === "transparent") return null;
+    const opt = OPTION_MAPS.bg_color ? OPTION_MAPS.bg_color[bgId] : null;
+    if (opt && Array.isArray(opt.gradient) && opt.gradient.length >= 2) {
+      const lg = svgEl("linearGradient", {
+        id: gradId,
+        x1: "0%",
+        y1: "0%",
+        x2: "100%",
+        y2: "100%",
+      });
+      lg.appendChild(svgEl("stop", { offset: "0%", "stop-color": opt.gradient[0] }));
+      lg.appendChild(svgEl("stop", { offset: "100%", "stop-color": opt.gradient[1] }));
+      defsEl.appendChild(lg);
+      return `url(#${gradId})`;
+    }
+    return typeof bgId === "string" && /^#[0-9a-fA-F]{6}$/.test(bgId)
+      ? bgId
+      : DEFAULTS.bg_color;
   }
 
   function eyeFillStyle(eyeColorHex, faceHex, ink) {
@@ -1104,12 +1167,13 @@
   function renderAvatarSvg(rawAvatar, sizePx = 32) {
     const avatar = normalizeAvatar(rawAvatar);
     const ink = lineInkForFace(avatar.face_color);
-    const hairStyle = hairStyleForFace(avatar.face_color, avatar.hair_color);
     const headwearRule = HEADWEAR_RULES[avatar.accessory] || HEADWEAR_RULES.none;
     const isFullCoverHat = headwearRule.hairClip === "full_cover";
     clipCounter += 1;
     const clipId = `wr-av-clip-${clipCounter}`;
     const hatClipId = `wr-av-hatclip-${clipCounter}`;
+    const hairGradId = `wr-av-hgrad-${clipCounter}`;
+    const bgGradId = `wr-av-bggrad-${clipCounter}`;
 
     const svg = svgEl("svg", {
       viewBox: "0 0 100 100",
@@ -1136,12 +1200,16 @@
       );
       defs.appendChild(hatClip);
     }
+    const hairStyle = hairStyleForFace(avatar.face_color, avatar.hair_color, defs, hairGradId);
+    const bgFill = resolveBackgroundFill(avatar.bg_color, defs, bgGradId);
     svg.appendChild(defs);
 
     const clipped = svgEl("g", { "clip-path": `url(#${clipId})` });
-    clipped.appendChild(
-      svgEl("circle", { cx: 50, cy: 50, r: 50, fill: avatar.bg_color })
-    );
+    if (bgFill !== null) {
+      clipped.appendChild(
+        svgEl("circle", { cx: 50, cy: 50, r: 50, fill: bgFill, "data-part": "backdrop" })
+      );
+    }
 
     const drawBackHair = HAIR_BACK_RENDERERS[avatar.hair];
     if (drawBackHair && !(isFullCoverHat && avatar.hair === "bun")) {
