@@ -818,7 +818,13 @@ def test_websocket_avatar_validation_and_persistence() -> None:
                 "face_color": "#4c2b16",
                 "bg_color": "#dcfce7",
             }
-            alice_av = {**legacy_alice_av, "facial_hair": "none", "face_details": "none"}
+            alice_av = {
+                **legacy_alice_av,
+                "hair_color": "#2a262c",
+                "eye_color": "#1b1c1f",
+                "facial_hair": "none",
+                "face_details": "none",
+            }
             ws_alice.send_json({"type": "set_avatar", "avatar": legacy_alice_av})
             av_msg = ws_alice.receive_json()
             assert av_msg["type"] == "avatar_updated"

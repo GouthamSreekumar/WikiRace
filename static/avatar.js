@@ -60,17 +60,80 @@
     return hexRelativeLuminance(faceHex) < 0.16 ? "#f4efe6" : "#1f2328";
   }
 
-  function hairStyleForFace(faceHex) {
-    const lum = hexRelativeLuminance(faceHex);
-    if (lum < 0.16) {
+  function hairStyleForFace(faceHex, hairColorHex = DEFAULTS.hair_color) {
+    const faceLum = hexRelativeLuminance(faceHex);
+    const chosenHair =
+      typeof hairColorHex === "string" && /^#[0-9a-fA-F]{6}$/.test(hairColorHex)
+        ? hairColorHex
+        : DEFAULTS.hair_color;
+    const hairLum = hexRelativeLuminance(chosenHair);
+    if (faceLum < 0.16 && hairLum < 0.08) {
       return {
-        fill: "#161419",
+        fill: chosenHair === "#2a262c" ? "#161419" : chosenHair,
         stroke: "rgba(244, 239, 230, 0.42)",
         strokeWidth: 1.6,
       };
     }
-    return { fill: "#2a262c", stroke: "#1f2328", strokeWidth: 2.3 };
+    return {
+      fill: chosenHair,
+      stroke: faceLum < 0.16 ? "#f4efe6" : "#1f2328",
+      strokeWidth: 2.3,
+    };
   }
+
+  function eyeFillStyle(eyeColorHex, faceHex, ink) {
+    const chosenEye =
+      typeof eyeColorHex === "string" && /^#[0-9a-fA-F]{6}$/.test(eyeColorHex)
+        ? eyeColorHex
+        : DEFAULTS.eye_color;
+    const lumDiff = Math.abs(hexRelativeLuminance(chosenEye) - hexRelativeLuminance(faceHex));
+    const needsBorder = chosenEye !== "#1b1c1f" || lumDiff < 0.12;
+    return {
+      fill: chosenEye,
+      stroke: needsBorder ? ink : undefined,
+      strokeWidth: needsBorder ? 1.4 : undefined,
+    };
+  }
+
+  const LAYER_ORDER = [
+    "backdrop",
+    "back_hair",
+    "ears_and_head",
+    "blush",
+    "lower_facial_hair",
+    "nose",
+    "eyes",
+    "eyebrows",
+    "face_details",
+    "mouth",
+    "mustache",
+    "front_hair",
+    "eyewear",
+    "earrings",
+    "headwear",
+    "frame_border",
+  ];
+
+  const HEADWEAR_RULES = {
+    none: { hairClip: "none", clipBackY: null },
+    blush: { hairClip: "none", clipBackY: null },
+    round_glasses: { hairClip: "none", clipBackY: null },
+    sunglasses: { hairClip: "none", clipBackY: null },
+    earrings: { hairClip: "none", clipBackY: null },
+    headband: { hairClip: "band_over", clipBackY: null },
+    cap: { hairClip: "full_cover", clipBackY: 30.5 },
+  };
+
+  const LAYER_RULES = {
+    order: LAYER_ORDER,
+    headwearRules: HEADWEAR_RULES,
+    compatibilityNotes: [
+      "full_cover headwear hides front hair and high crown buns while clipping back hair below clipBackY.",
+      "band_over headwear renders over front hair using head width plus hair padding.",
+      "eyewear renders after front hair and before top headwear.",
+      "mouth renders over lower_facial_hair (beard/goatee) and beneath mustache (handlebar/walrus).",
+    ],
+  };
 
   function headHalfWidthAtY(head, y) {
     if (head === "oval") {
@@ -230,12 +293,23 @@
   };
 
   const EYE_RENDERERS = {
-    dots(group, ink) {
+    dots(group, ink, eyeColor, faceColor) {
+      const style = eyeFillStyle(eyeColor, faceColor, ink);
       for (const cx of [39, 61]) {
-        group.appendChild(svgEl("circle", { cx, cy: 50, r: 4.2, fill: ink }));
+        group.appendChild(
+          svgEl("circle", {
+            cx,
+            cy: 50,
+            r: 4.2,
+            fill: style.fill,
+            stroke: style.stroke,
+            "stroke-width": style.strokeWidth,
+          })
+        );
       }
     },
-    wide(group, ink) {
+    wide(group, ink, eyeColor) {
+      const iris = eyeColor || DEFAULTS.eye_color;
       for (const cx of [39, 61]) {
         group.appendChild(
           svgEl("ellipse", {
@@ -248,7 +322,8 @@
             "stroke-width": 2.8,
           })
         );
-        group.appendChild(svgEl("circle", { cx, cy: 50.5, r: 3.2, fill: "#1b1c1f" }));
+        group.appendChild(svgEl("circle", { cx, cy: 50.5, r: 3.4, fill: iris }));
+        group.appendChild(svgEl("circle", { cx, cy: 50.5, r: 1.4, fill: "#111827" }));
         group.appendChild(svgEl("circle", { cx: cx + 1.1, cy: 48.8, r: 1.1, fill: "#ffffff" }));
       }
     },
@@ -265,8 +340,18 @@
         );
       }
     },
-    wink(group, ink) {
-      group.appendChild(svgEl("circle", { cx: 39, cy: 50, r: 4.2, fill: ink }));
+    wink(group, ink, eyeColor, faceColor) {
+      const style = eyeFillStyle(eyeColor, faceColor, ink);
+      group.appendChild(
+        svgEl("circle", {
+          cx: 39,
+          cy: 50,
+          r: 4.2,
+          fill: style.fill,
+          stroke: style.stroke,
+          "stroke-width": style.strokeWidth,
+        })
+      );
       group.appendChild(
         svgEl("path", {
           d: "M54.5 51 Q61 44.5 67.5 51",
@@ -277,7 +362,8 @@
         })
       );
     },
-    sleepy(group, ink) {
+    sleepy(group, ink, eyeColor, faceColor) {
+      const style = eyeFillStyle(eyeColor, faceColor, ink);
       for (const cx of [39, 61]) {
         group.appendChild(
           svgEl("path", {
@@ -291,14 +377,24 @@
         group.appendChild(
           svgEl("path", {
             d: `M${cx - 4.7} 50 A4.7 4.7 0 0 0 ${cx + 4.7} 50`,
-            fill: ink,
+            fill: style.fill,
           })
         );
       }
     },
-    bright(group, ink) {
+    bright(group, ink, eyeColor, faceColor) {
+      const style = eyeFillStyle(eyeColor, faceColor, ink);
       for (const cx of [39, 61]) {
-        group.appendChild(svgEl("circle", { cx, cy: 50, r: 5.4, fill: ink }));
+        group.appendChild(
+          svgEl("circle", {
+            cx,
+            cy: 50,
+            r: 5.4,
+            fill: style.fill,
+            stroke: style.stroke,
+            "stroke-width": style.strokeWidth,
+          })
+        );
         group.appendChild(
           svgEl("circle", { cx: cx - 1.6, cy: 48.1, r: 1.8, fill: "#ffffff" })
         );
@@ -342,7 +438,8 @@
         );
       }
     },
-    side_eye(group, ink) {
+    side_eye(group, ink, eyeColor) {
+      const iris = eyeColor || DEFAULTS.eye_color;
       for (const cx of [39, 61]) {
         group.appendChild(
           svgEl("ellipse", {
@@ -355,8 +452,9 @@
             "stroke-width": 2.7,
           })
         );
-        group.appendChild(svgEl("circle", { cx: cx + 2.3, cy: 50.2, r: 3.1, fill: "#1b1c1f" }));
-        group.appendChild(svgEl("circle", { cx: cx + 3.1, cy: 49.0, r: 1.0, fill: "#ffffff" }));
+        group.appendChild(svgEl("circle", { cx: cx + 2.3, cy: 50.2, r: 3.1, fill: iris }));
+        group.appendChild(svgEl("circle", { cx: cx + 2.5, cy: 50.2, r: 1.2, fill: "#111827" }));
+        group.appendChild(svgEl("circle", { cx: cx + 3.2, cy: 49.0, r: 1.0, fill: "#ffffff" }));
       }
     },
     stars(group, ink) {
@@ -1006,10 +1104,12 @@
   function renderAvatarSvg(rawAvatar, sizePx = 32) {
     const avatar = normalizeAvatar(rawAvatar);
     const ink = lineInkForFace(avatar.face_color);
-    const hairStyle = hairStyleForFace(avatar.face_color);
-    const underCap = avatar.accessory === "cap";
+    const hairStyle = hairStyleForFace(avatar.face_color, avatar.hair_color);
+    const headwearRule = HEADWEAR_RULES[avatar.accessory] || HEADWEAR_RULES.none;
+    const isFullCoverHat = headwearRule.hairClip === "full_cover";
     clipCounter += 1;
     const clipId = `wr-av-clip-${clipCounter}`;
+    const hatClipId = `wr-av-hatclip-${clipCounter}`;
 
     const svg = svgEl("svg", {
       viewBox: "0 0 100 100",
@@ -1024,6 +1124,18 @@
     const clipPath = svgEl("clipPath", { id: clipId });
     clipPath.appendChild(svgEl("circle", { cx: 50, cy: 50, r: 49 }));
     defs.appendChild(clipPath);
+    if (isFullCoverHat && typeof headwearRule.clipBackY === "number") {
+      const hatClip = svgEl("clipPath", { id: hatClipId });
+      hatClip.appendChild(
+        svgEl("rect", {
+          x: 0,
+          y: headwearRule.clipBackY,
+          width: 100,
+          height: 100 - headwearRule.clipBackY,
+        })
+      );
+      defs.appendChild(hatClip);
+    }
     svg.appendChild(defs);
 
     const clipped = svgEl("g", { "clip-path": `url(#${clipId})` });
@@ -1032,8 +1144,17 @@
     );
 
     const drawBackHair = HAIR_BACK_RENDERERS[avatar.hair];
-    if (drawBackHair && (!underCap || avatar.hair === "bob" || avatar.hair === "curly")) {
-      drawBackHair(clipped, hairStyle);
+    if (drawBackHair && !(isFullCoverHat && avatar.hair === "bun")) {
+      if (isFullCoverHat) {
+        const backWrap = svgEl("g", {
+          "clip-path": `url(#${hatClipId})`,
+          "data-part": "hair-back-clipped",
+        });
+        drawBackHair(backWrap, hairStyle);
+        clipped.appendChild(backWrap);
+      } else {
+        drawBackHair(clipped, hairStyle);
+      }
     }
     drawHeadAndEars(clipped, avatar.head, avatar.face_color, ink);
 
@@ -1060,7 +1181,12 @@
       drawLowerFacialHair(clipped, avatar.head, hairStyle);
     }
 
-    (EYE_RENDERERS[avatar.eyes] || EYE_RENDERERS[DEFAULTS.eyes])(clipped, ink);
+    (EYE_RENDERERS[avatar.eyes] || EYE_RENDERERS[DEFAULTS.eyes])(
+      clipped,
+      ink,
+      avatar.eye_color,
+      avatar.face_color
+    );
     drawEyebrows(clipped, avatar.eyebrows, ink);
 
     const drawDetail = FACE_DETAILS_RENDERERS[avatar.face_details];
@@ -1078,7 +1204,7 @@
       drawMustache(clipped, avatar.head, hairStyle);
     }
 
-    if (!underCap) {
+    if (!isFullCoverHat) {
       const drawFrontHair = HAIR_FRONT_RENDERERS[avatar.hair];
       if (drawFrontHair) {
         drawFrontHair(clipped, avatar.head, hairStyle);
@@ -1113,11 +1239,14 @@
     EYEBROW_OPTIONS: CATALOG.eyebrows,
     MOUTH_OPTIONS: CATALOG.mouth,
     HAIR_OPTIONS: CATALOG.hair,
+    HAIR_COLOR_OPTIONS: CATALOG.hair_color,
+    EYE_COLOR_OPTIONS: CATALOG.eye_color,
     FACIAL_HAIR_OPTIONS: CATALOG.facial_hair,
     FACE_DETAILS_OPTIONS: CATALOG.face_details,
     ACCESSORY_OPTIONS: CATALOG.accessory,
     FACE_COLOR_OPTIONS: CATALOG.face_color,
     BG_COLOR_OPTIONS: CATALOG.bg_color,
+    LAYER_RULES,
     randomAvatar,
     defaultAvatar,
     normalizeAvatar,

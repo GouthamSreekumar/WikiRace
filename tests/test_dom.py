@@ -473,14 +473,44 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                   const colorsCount = document.querySelectorAll('#avatar-colors-grid .avatar-test-card').length;
                   const facialHairGridCount = document.querySelectorAll('#avatar-facial-hair-grid .avatar-test-card').length;
                   const detailsGridCount = document.querySelectorAll('#avatar-details-grid .avatar-test-card').length;
+                  const matrixInitCount = document.querySelectorAll('#avatar-matrix-grid .avatar-test-card').length;
                   const noneBrowSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), eyebrows: 'none' }, 128);
                   const unibrowSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), eyebrows: 'unibrow' }, 128);
                   const fangsSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), mouth: 'fangs' }, 128);
+                  const coloredSvg = av.renderAvatarSvg({
+                    ...av.defaultAvatar(),
+                    eyes: 'wide',
+                    hair: 'parted',
+                    hair_color: '#dc2626',
+                    eye_color: '#2563eb',
+                  }, 128);
+                  const capBobSvg = av.renderAvatarSvg({
+                    ...av.defaultAvatar(),
+                    hair: 'bob',
+                    accessory: 'cap',
+                  }, 128);
                   const noneBrowParts = noneBrowSvg.querySelectorAll('[data-part="eyebrow"]').length;
                   const unibrowParts = unibrowSvg.querySelectorAll('[data-part="eyebrow"]').length;
                   const fangsWhitePolys = Array.from(fangsSvg.querySelectorAll('path')).filter(
                     (p) => p.getAttribute('fill') === '#ffffff'
                   ).length;
+                  const coloredHairFill = coloredSvg.querySelector('[data-part="hair-front"]')?.getAttribute('fill');
+                  const hasEyeBlue = Array.from(coloredSvg.querySelectorAll('circle')).some(
+                    (c) => c.getAttribute('fill') === '#2563eb'
+                  );
+                  const capHasClippedBack = Boolean(capBobSvg.querySelector('[data-part="hair-back-clipped"]'));
+                  const capHidesFrontHair = !capBobSvg.querySelector('[data-part="hair-front"]');
+
+                  // Filter matrix test
+                  const catSel = document.getElementById('filter-category');
+                  const headSel = document.getElementById('filter-head');
+                  catSel.value = 'eye_color';
+                  headSel.value = 'oval';
+                  catSel.dispatchEvent(new Event('change'));
+                  const filteredEyeCount = document.querySelectorAll('#avatar-matrix-grid .avatar-test-card').length;
+                  catSel.value = 'all';
+                  headSel.value = 'all';
+                  catSel.dispatchEvent(new Event('change'));
 
                   let allBeardsFitHead = true;
                   for (const head of ['round', 'oval', 'square']) {
@@ -517,6 +547,8 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                       eyebrows: av.EYEBROW_OPTIONS.length,
                       mouth: av.MOUTH_OPTIONS.length,
                       hair: av.HAIR_OPTIONS.length,
+                      hair_color: av.HAIR_COLOR_OPTIONS.length,
+                      eye_color: av.EYE_COLOR_OPTIONS.length,
                       facial_hair: av.FACIAL_HAIR_OPTIONS.length,
                       face_details: av.FACE_DETAILS_OPTIONS.length,
                       accessory: av.ACCESSORY_OPTIONS.length,
@@ -531,6 +563,13 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                     noneBrowParts,
                     unibrowParts,
                     fangsWhitePolys,
+                    coloredHairFill,
+                    hasEyeBlue,
+                    capHasClippedBack,
+                    capHidesFrontHair,
+                    hatRuleMode: av.LAYER_RULES?.headwearRules?.cap?.hairClip,
+                    matrixInitCount,
+                    filteredEyeCount,
                     allBeardsFitHead,
                     allFacialHairMouthCombosValid,
                     cardsLen: cards.length,
@@ -580,6 +619,8 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                 "eyebrows": 8,
                 "mouth": 12,
                 "hair": 7,
+                "hair_color": 6,
+                "eye_color": 6,
                 "facial_hair": 5,
                 "face_details": 5,
                 "accessory": 7,
@@ -594,6 +635,11 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["noneBrowParts"] == 0
             assert res["unibrowParts"] == 1
             assert res["fangsWhitePolys"] == 2
+            assert res["coloredHairFill"] == "#dc2626"
+            assert res["hasEyeBlue"] is True
+            assert res["capHasClippedBack"] is True
+            assert res["capHidesFrontHair"] is True
+            assert res["hatRuleMode"] == "full_cover"
             assert res["allBeardsFitHead"] is True
             assert res["allFacialHairMouthCombosValid"] is True
             assert res["hairHeadsCount"] == 21
@@ -603,10 +649,12 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["colorsCount"] == 12
             assert res["facialHairGridCount"] == 63
             assert res["detailsGridCount"] == 10
-            assert res["cardsLen"] == 214
-            assert res["cardsAfter"] == 214
-            assert res["renderedSvgCount"] == 428
-            assert "3 heads, 10 eyes" in res["summaryText"]
+            assert res["matrixInitCount"] == 270
+            assert res["filteredEyeCount"] == 6
+            assert res["cardsLen"] == 484
+            assert res["cardsAfter"] == 484
+            assert res["renderedSvgCount"] == 968
+            assert "6 hair colours, 6 eye colours" in res["summaryText"]
             assert res["scriptOrderValid"] is True
             assert res["widths32All32"] is True
             assert res["widths128All128"] is True
@@ -628,8 +676,8 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["fallbackPartialMouth"] == "smile"
             assert res["fallbackPartialFacialHair"] == "none"
             assert res["fallbackPartialDetails"] == "none"
-            assert res["fallbackNullKeys"] == 10
-            assert res["categoriesCount"] == 10
+            assert res["fallbackNullKeys"] == 12
+            assert res["categoriesCount"] == 12
             assert res["cspViolations"] == []
     finally:
         if browser_proc is not None:
@@ -746,9 +794,9 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 msg_id=3,
             )
             assert init_res["hasPreview"] is True
-            assert init_res["savedKeys"] == 10
+            assert init_res["savedKeys"] == 12
 
-            # Corrupt storage -> reload falls back to random valid 10-key avatar
+            # Corrupt storage -> reload falls back to random valid 12-key avatar
             await _cdp_eval(
                 cdp,
                 "(() => { localStorage.setItem('wikirace_avatar', '{not-json'); return true; })()",
@@ -768,7 +816,7 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 """,
                 msg_id=6,
             )
-            assert corrupt_res["validLen"] == 10
+            assert corrupt_res["validLen"] == 12
             assert corrupt_res["hasSvg"] is True
 
             # Partial / unknown fields -> normalize falls back missing/bad fields to DEFAULTS
@@ -791,13 +839,22 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                   const orig = JSON.parse(localStorage.getItem('wikirace_avatar'));
                   // Trigger an update using the editor (open modal via click)
                   document.getElementById('btn-landing-avatar-edit').click();
+                  const undoInitDisabled = document.getElementById('btn-editor-undo').disabled;
                   const tabs = document.querySelectorAll('#avatar-editor-tabs .avatar-tab');
                   // Switch to Eyes tab via keyboard ArrowRight
                   tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
                   const activeTabText = document.querySelector('#avatar-editor-tabs .avatar-tab[aria-selected="true"]').textContent;
-                  // Pick 2nd eye option ('wide') via click
+                  // Pick 2nd eye option ('wide') via click -> undo enabled
                   const eyeBtns = document.querySelectorAll('#avatar-editor-options .avatar-option-btn');
                   eyeBtns[1].click();
+                  const undoAfterEditDisabled = document.getElementById('btn-editor-undo').disabled;
+                  // Test Randomize -> Undo -> Reset inside editor
+                  document.getElementById('btn-editor-shuffle').click();
+                  document.getElementById('btn-editor-undo').click();
+                  const savedAfterUndo = JSON.parse(localStorage.getItem('wikirace_avatar'));
+                  document.getElementById('btn-editor-reset').click();
+                  const savedAfterReset = JSON.parse(localStorage.getItem('wikirace_avatar'));
+                  document.getElementById('btn-editor-undo').click();
                   // Press Escape to close editor & verify focus returned
                   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
                   const closed = document.getElementById('avatar-editor-overlay').classList.contains('hidden');
@@ -805,6 +862,11 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                   const savedAfter = JSON.parse(localStorage.getItem('wikirace_avatar'));
                   return {
                     origHead: orig.head,
+                    undoInitDisabled,
+                    undoAfterEditDisabled,
+                    savedAfterUndoEyes: savedAfterUndo.eyes,
+                    savedAfterResetHead: savedAfterReset.head,
+                    savedAfterResetEyes: savedAfterReset.eyes,
                     activeTabText,
                     closed,
                     focusedId,
@@ -819,6 +881,11 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 msg_id=9,
             )
             assert partial_res["origHead"] == "oval"
+            assert partial_res["undoInitDisabled"] is True
+            assert partial_res["undoAfterEditDisabled"] is False
+            assert partial_res["savedAfterUndoEyes"] == "wide"
+            assert partial_res["savedAfterResetHead"] == "round"
+            assert partial_res["savedAfterResetEyes"] == "dots"
             assert partial_res["activeTabText"] == "Brows" or partial_res["activeTabText"] == "Eyes"
             assert partial_res["activeTabText"] == "Eyes"
             assert partial_res["closed"] is True

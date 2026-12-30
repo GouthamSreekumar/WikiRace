@@ -5,6 +5,8 @@
     "eyebrows": "neutral",
     "mouth": "smile",
     "hair": "parted",
+    "hair_color": "#2a262c",
+    "eye_color": "#1b1c1f",
     "facial_hair": "none",
     "face_details": "none",
     "accessory": "none",
@@ -85,6 +87,32 @@
         { "id": "bob", "label": "Bob" },
         { "id": "parted", "label": "Parted" },
         { "id": "bun", "label": "Bun" }
+      ]
+    },
+    {
+      "key": "hair_color",
+      "label": "Hair Color",
+      "kind": "color",
+      "options": [
+        { "id": "#2a262c", "label": "Onyx" },
+        { "id": "#5c3a21", "label": "Chestnut" },
+        { "id": "#b45309", "label": "Ginger" },
+        { "id": "#e6b84c", "label": "Golden Blonde" },
+        { "id": "#dc2626", "label": "Crimson" },
+        { "id": "#2563eb", "label": "Cobalt" }
+      ]
+    },
+    {
+      "key": "eye_color",
+      "label": "Eye Color",
+      "kind": "color",
+      "options": [
+        { "id": "#1b1c1f", "label": "Onyx" },
+        { "id": "#5c3a21", "label": "Warm Brown" },
+        { "id": "#2563eb", "label": "Ocean Blue" },
+        { "id": "#16a34a", "label": "Emerald" },
+        { "id": "#9333ea", "label": "Violet" },
+        { "id": "#ca8a04", "label": "Amber" }
       ]
     },
     {

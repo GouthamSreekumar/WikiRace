@@ -44,6 +44,7 @@
     host: "",
     roomState: "LANDING", // LOBBY | COUNTDOWN | RUNNING | FINISHED
     myAvatar: null,
+    avatarHistory: [],
     activeAvatarCategory: "head",
     avatarReturnFocusEl: null,
     startConfig: null,
@@ -248,6 +249,26 @@
     }
   }
 
+  function avatarsEqual(a, b) {
+    if (!a || !b) return false;
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every((k) => a[k] === b[k]);
+  }
+
+  function updateAvatarActionButtons() {
+    const undoBtn = $("btn-editor-undo");
+    if (undoBtn) {
+      undoBtn.disabled = state.avatarHistory.length === 0 || !canEditAvatar();
+    }
+    const resetBtn = $("btn-editor-reset");
+    if (resetBtn && window.WikiRaceAvatar && state.myAvatar) {
+      resetBtn.disabled =
+        !canEditAvatar() || avatarsEqual(state.myAvatar, window.WikiRaceAvatar.defaultAvatar());
+    }
+  }
+
   function updateAvatarControlsState() {
     const locked = state.roomState !== "LOBBY";
     const shuffleBtn = $("btn-lobby-shuffle");
@@ -258,6 +279,7 @@
       closeAvatarEditor();
     }
     renderAvatarPreviews();
+    updateAvatarActionButtons();
   }
 
   function syncEditorOptionSelection() {
@@ -272,14 +294,21 @@
     }
   }
 
-  function commitAvatarUpdate(nextAvatar, shouldSendWs = true) {
+  function commitAvatarUpdate(nextAvatar, shouldSendWs = true, skipHistory = false) {
     const Avatar = window.WikiRaceAvatar;
     if (!Avatar || !canEditAvatar()) return;
     const normalized = Avatar.normalizeAvatar(nextAvatar);
+    if (!skipHistory && state.myAvatar && !avatarsEqual(state.myAvatar, normalized)) {
+      state.avatarHistory.push({ ...state.myAvatar });
+      if (state.avatarHistory.length > 50) {
+        state.avatarHistory.shift();
+      }
+    }
     state.myAvatar = normalized;
     saveAvatarToStorage(normalized);
     renderAvatarPreviews();
     syncEditorOptionSelection();
+    updateAvatarActionButtons();
     if (
       shouldSendWs &&
       state.roomState === "LOBBY" &&
@@ -288,6 +317,17 @@
     ) {
       sendWs({ type: "set_avatar", avatar: normalized });
     }
+  }
+
+  function undoAvatarEdit() {
+    if (!canEditAvatar() || !state.avatarHistory.length) return;
+    const prev = state.avatarHistory.pop();
+    commitAvatarUpdate(prev, true, true);
+  }
+
+  function resetAvatarEdit() {
+    if (!canEditAvatar() || !window.WikiRaceAvatar) return;
+    commitAvatarUpdate(window.WikiRaceAvatar.defaultAvatar());
   }
 
   function renderAvatarEditorTabs() {
@@ -313,6 +353,10 @@
       tab.addEventListener("click", () => {
         state.activeAvatarCategory = cat.key;
         renderAvatarEditor();
+        const activeTab = tabsEl.querySelector('.avatar-tab[aria-selected="true"]');
+        if (activeTab && typeof activeTab.scrollIntoView === "function") {
+          activeTab.scrollIntoView({ inline: "nearest", block: "nearest" });
+        }
       });
       tab.addEventListener("keydown", (e) => {
         let nextIdx = -1;
@@ -330,7 +374,12 @@
           state.activeAvatarCategory = categories[nextIdx].key;
           renderAvatarEditor();
           const nextTab = tabsEl.querySelectorAll(".avatar-tab")[nextIdx];
-          if (nextTab) nextTab.focus();
+          if (nextTab) {
+            nextTab.focus();
+            if (typeof nextTab.scrollIntoView === "function") {
+              nextTab.scrollIntoView({ inline: "nearest", block: "nearest" });
+            }
+          }
         }
       });
       tabsEl.appendChild(tab);
@@ -347,6 +396,11 @@
       Avatar.CATEGORIES[0];
 
     const opts = category.options;
+    const metaEl = $("avatar-editor-cat-meta");
+    if (metaEl) {
+      metaEl.textContent = `${category.label} (${opts.length} options)`;
+    }
+    optionsEl.scrollTop = 0;
     opts.forEach((opt, idx) => {
       const isSelected = state.myAvatar[category.key] === opt.id;
       const btn = document.createElement("button");
@@ -400,6 +454,7 @@
     renderAvatarPreviews();
     renderAvatarEditorTabs();
     renderAvatarEditorOptions();
+    updateAvatarActionButtons();
   }
 
   function openAvatarEditor(returnFocusEl) {
@@ -2251,6 +2306,8 @@
       commitAvatarUpdate(window.WikiRaceAvatar.randomAvatar());
     }
   });
+  $("btn-editor-undo").addEventListener("click", undoAvatarEdit);
+  $("btn-editor-reset").addEventListener("click", resetAvatarEdit);
   $("btn-close-avatar-editor").addEventListener("click", closeAvatarEditor);
   $("avatar-editor-overlay").addEventListener("click", (e) => {
     if (e.target === $("avatar-editor-overlay")) {

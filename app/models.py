@@ -32,6 +32,8 @@ class AvatarConfig(BaseModel):
     eyebrows: str = AVATAR_DEFAULTS["eyebrows"]
     mouth: str = AVATAR_DEFAULTS["mouth"]
     hair: str = AVATAR_DEFAULTS["hair"]
+    hair_color: str = AVATAR_DEFAULTS["hair_color"]
+    eye_color: str = AVATAR_DEFAULTS["eye_color"]
     facial_hair: str = AVATAR_DEFAULTS["facial_hair"]
     face_details: str = AVATAR_DEFAULTS["face_details"]
     accessory: str = AVATAR_DEFAULTS["accessory"]

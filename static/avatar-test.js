@@ -8,6 +8,7 @@
   summary.textContent =
     `${av.HEAD_OPTIONS.length} heads, ${av.EYE_OPTIONS.length} eyes, ${av.EYEBROW_OPTIONS.length - 1} eyebrows (+none), ` +
     `${av.MOUTH_OPTIONS.length} mouths, ${av.HAIR_OPTIONS.length - 1} hairstyles (+none), ` +
+    `${av.HAIR_COLOR_OPTIONS.length} hair colours, ${av.EYE_COLOR_OPTIONS.length} eye colours, ` +
     `${av.FACIAL_HAIR_OPTIONS.length - 1} facial hair (+none), ${av.FACE_DETAILS_OPTIONS.length - 1} face details (+none), ` +
     `${av.ACCESSORY_OPTIONS.length - 1} accessories (+none), ${av.FACE_COLOR_OPTIONS.length} face colours, ` +
     `${av.BG_COLOR_OPTIONS.length} background colours.`;
@@ -214,6 +215,83 @@
     }
   }
 
+  const filterCategoryEl = document.getElementById("filter-category");
+  const filterHeadEl = document.getElementById("filter-head");
+  const filterSearchEl = document.getElementById("filter-search");
+  const matrixGrid = document.getElementById("avatar-matrix-grid");
+  const matrixCountEl = document.getElementById("avatar-matrix-count");
+
+  if (filterCategoryEl) {
+    for (const cat of av.CATEGORIES) {
+      const optEl = document.createElement("option");
+      optEl.value = cat.key;
+      optEl.textContent = `${cat.label} (${cat.options.length})`;
+      filterCategoryEl.appendChild(optEl);
+    }
+  }
+  if (filterHeadEl) {
+    for (const head of av.HEAD_OPTIONS) {
+      const optEl = document.createElement("option");
+      optEl.value = head.id;
+      optEl.textContent = head.label;
+      filterHeadEl.appendChild(optEl);
+    }
+  }
+
+  function renderMatrixGrid() {
+    if (!matrixGrid) return;
+    matrixGrid.innerHTML = "";
+    const catFilter = filterCategoryEl ? filterCategoryEl.value : "all";
+    const headFilter = filterHeadEl ? filterHeadEl.value : "all";
+    const search = filterSearchEl ? filterSearchEl.value.trim().toLowerCase() : "";
+
+    const targetCategories =
+      catFilter === "all"
+        ? av.CATEGORIES.filter((c) => c.key !== "head")
+        : av.CATEGORIES.filter((c) => c.key === catFilter);
+    const targetHeads =
+      headFilter === "all"
+        ? av.HEAD_OPTIONS
+        : av.HEAD_OPTIONS.filter((h) => h.id === headFilter);
+
+    let shown = 0;
+    for (const cat of targetCategories) {
+      for (const opt of cat.options) {
+        if (
+          search &&
+          !opt.label.toLowerCase().includes(search) &&
+          !opt.id.toLowerCase().includes(search) &&
+          !cat.label.toLowerCase().includes(search)
+        ) {
+          continue;
+        }
+        const headsForCat = cat.key === "head" ? [{ id: opt.id, label: opt.label }] : targetHeads;
+        for (const h of headsForCat) {
+          const sample = {
+            ...av.defaultAvatar(),
+            head: h.id,
+            [cat.key]: opt.id,
+          };
+          // Ensure non-default eyes render iris cleanly when testing eye_color
+          if (cat.key === "eye_color") {
+            sample.eyes = "wide";
+          }
+          matrixGrid.appendChild(
+            createPairCard(`${cat.label}: ${opt.label} × ${h.label}`, sample)
+          );
+          shown += 1;
+        }
+      }
+    }
+    if (matrixCountEl) {
+      matrixCountEl.textContent = `Showing ${shown} combinations`;
+    }
+  }
+
+  renderMatrixGrid();
   renderGrids();
+  if (filterCategoryEl) filterCategoryEl.addEventListener("change", renderMatrixGrid);
+  if (filterHeadEl) filterHeadEl.addEventListener("change", renderMatrixGrid);
+  if (filterSearchEl) filterSearchEl.addEventListener("input", renderMatrixGrid);
   document.getElementById("btn-randomize-grid").addEventListener("click", renderGrids);
 })();

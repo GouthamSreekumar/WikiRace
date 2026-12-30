@@ -22,6 +22,30 @@
     </header>
 
     <section class="card avatar-test-section">
+      <h2>Catalog Matrix &times; Every Head Shape (with Filters)</h2>
+      <div class="avatar-filter-bar">
+        <label>
+          Category
+          <select id="filter-category">
+            <option value="all">All categories</option>
+          </select>
+        </label>
+        <label>
+          Head shape
+          <select id="filter-head">
+            <option value="all">All head shapes</option>
+          </select>
+        </label>
+        <label>
+          Search
+          <input id="filter-search" type="search" placeholder="Filter option label or id…" />
+        </label>
+        <span id="avatar-matrix-count" class="hint-text"></span>
+      </div>
+      <div id="avatar-matrix-grid" class="avatar-test-grid"></div>
+    </section>
+
+    <section class="card avatar-test-section">
       <h2>Dark Face Contrast Check (32px &amp; 128px)</h2>
       <div id="avatar-dark-grid" class="avatar-test-grid"></div>
     </section>

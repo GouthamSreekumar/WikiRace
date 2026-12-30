@@ -840,6 +840,19 @@ async def test_avatar_validation_state_lock_and_rate_limit() -> None:
     with pytest.raises(ValidationError):
         AvatarConfig(face_details="scar")
 
+    # Batch 1: hair_color and eye_color defaults + allow-list validation
+    assert AvatarConfig(head="oval").hair_color == "#2a262c"
+    assert AvatarConfig(head="oval").eye_color == "#1b1c1f"
+    await rm.set_avatar(
+        room.code,
+        "bob",
+        step_b_av.model_copy(update={"hair_color": "#dc2626", "eye_color": "#2563eb"}),
+    )
+    with pytest.raises(ValidationError):
+        AvatarConfig(hair_color="#123456")
+    with pytest.raises(ValidationError):
+        AvatarConfig(eye_color="#123456")
+
 
 
 
