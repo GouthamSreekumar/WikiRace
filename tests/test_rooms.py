@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 
+import app.rooms as rooms_mod
 from app.models import ArticleMode, ArticleSlot, ErrorCode, FinishReason, RoomState
 from app.rooms import (
     EMPTY_ROOM_TTL_SECONDS,
@@ -603,6 +604,71 @@ async def test_back_move_stack_clicks_and_errors() -> None:
     with pytest.raises(RoomError) as exc_fin:
         await rm.process_back(room.code, "alice", wiki)
     assert exc_fin.value.code == ErrorCode.WRONG_STATE
+
+
+@pytest.mark.anyio
+async def test_race_time_limit_timeout_and_failure_cases(monkeypatch) -> None:
+    assert rooms_mod.RACE_TIME_LIMIT_SECONDS == 600.0
+    monkeypatch.setattr(rooms_mod, "RACE_TIME_LIMIT_SECONDS", 600.0)
+
+    clock = FakeClock()
+    rm = RoomManager(clock=clock)
+    wiki = _setup_graph_wiki()
+
+    room = rm.create_room()
+    await rm.join_or_reconnect(room.code, "alice")
+    await rm.join_or_reconnect(room.code, "bob")
+    await rm.update_config(room.code, "alice", ArticleSlot.START, ArticleMode.MANUAL, "StartPage", wiki)
+    await rm.update_config(room.code, "alice", ArticleSlot.END, ArticleMode.MANUAL, "TargetPage", wiki)
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+
+    # Before 10 minutes elapses, timeout_race / timeout_expired_races are no-ops
+    clock.advance(599.0)
+    assert await rm.timeout_race(room.code) is None
+    assert await rm.timeout_expired_races() == []
+    assert room.state == RoomState.RUNNING
+
+    # Reaching the 10-minute mark rejects late moves and backs before timeout task runs
+    clock.advance(1.0)
+    await rm.process_move(room.code, "alice", "MiddlePage", wiki, received_at=clock.now - 10.0)
+    with pytest.raises(RoomError) as exc_move_late:
+        await rm.process_move(room.code, "alice", "TargetPage", wiki, received_at=clock.now)
+    assert exc_move_late.value.code == ErrorCode.WRONG_STATE
+    with pytest.raises(RoomError) as exc_back_late:
+        await rm.process_back(room.code, "alice", wiki, received_at=clock.now)
+    assert exc_back_late.value.code == ErrorCode.WRONG_STATE
+
+    # timeout_race transitions RUNNING -> FINISHED with FinishReason.TIMEOUT and no winner
+    game_over = await rm.timeout_race(room.code)
+    assert game_over is not None
+    assert game_over.reason == FinishReason.TIMEOUT
+    assert game_over.winner is None
+    assert room.state == RoomState.FINISHED
+    assert room.finish_reason == FinishReason.TIMEOUT
+    assert room.winner is None
+    assert all(not r.finished for r in game_over.results)
+
+    # Idempotent: calling timeout_race again on FINISHED room returns None
+    assert await rm.timeout_race(room.code) is None
+
+    # play_again returns timed-out room to LOBBY
+    await rm.play_again(room.code, "alice")
+    assert room.state == RoomState.LOBBY
+
+    # Configurable limit + timeout_expired_races / cleanup_expired safety check
+    monkeypatch.setattr(rooms_mod, "RACE_TIME_LIMIT_SECONDS", 120.0)
+    await rm.prepare_countdown(room.code, "alice", wiki)
+    clock.advance(3.0)
+    await rm.start_race(room.code, wiki)
+    clock.advance(120.0)
+    expired = await rm.timeout_expired_races()
+    assert len(expired) == 1
+    assert expired[0][0] == room.code
+    assert expired[0][1].reason == FinishReason.TIMEOUT
+    assert expired[0][1].winner is None
+
 
 
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
+import os
 import secrets
 import time
 from collections.abc import Callable
@@ -43,6 +45,7 @@ RECONNECT_GRACE_SECONDS = 60.0
 EMPTY_ROOM_TTL_SECONDS = 600.0
 FINISHED_ROOM_TTL_SECONDS = 1800.0
 COUNTDOWN_SECONDS = 3.0
+RACE_TIME_LIMIT_SECONDS = float(os.environ.get("RACE_TIME_LIMIT_SECONDS", "600"))
 ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 ROOM_CODE_LENGTH = 6
 MAX_USERNAME_LENGTH = 24
@@ -121,6 +124,21 @@ class RoomManager:
     def get_room(self, code: str) -> Room | None:
         """Return a room by normalized code, or None if missing."""
         return self.rooms.get(code.strip().upper())
+
+    @staticmethod
+    def _cancel_task(task: asyncio.Task[None] | None) -> None:
+        """Cancel a room background task unless it is the currently executing task."""
+        if task is not None and not task.done():
+            if task is not asyncio.current_task():
+                task.cancel()
+
+    def cancel_all_tasks(self) -> None:
+        """Cancel all countdown and race-timeout tasks across all rooms on shutdown."""
+        for room in list(self.rooms.values()):
+            self._cancel_task(room.countdown_task)
+            self._cancel_task(room.timeout_task)
+            room.countdown_task = None
+            room.timeout_task = None
 
     @staticmethod
     def active_players(room: Room) -> list[Player]:
@@ -290,6 +308,7 @@ class RoomManager:
             if room.state == RoomState.COUNTDOWN
             else None,
             server_now=self._now(),
+            time_limit_seconds=RACE_TIME_LIMIT_SECONDS,
             players=self.public_players(room),
             your_path=your_path,
             can_go_back=(room.state == RoomState.RUNNING and len(player.nav_stack) > 1),
@@ -444,9 +463,10 @@ class RoomManager:
             if not connected:
                 room.empty_since = now
                 if room.state in (RoomState.COUNTDOWN, RoomState.RUNNING):
-                    if room.countdown_task and not room.countdown_task.done():
-                        room.countdown_task.cancel()
+                    self._cancel_task(room.countdown_task)
+                    self._cancel_task(room.timeout_task)
                     room.countdown_task = None
+                    room.timeout_task = None
                     room.countdown_start_at = None
                     room.state = RoomState.FINISHED
                     room.finish_reason = FinishReason.ABANDONED
@@ -492,9 +512,10 @@ class RoomManager:
             if not connected:
                 room.empty_since = now
                 if room.state in (RoomState.COUNTDOWN, RoomState.RUNNING):
-                    if room.countdown_task and not room.countdown_task.done():
-                        room.countdown_task.cancel()
+                    self._cancel_task(room.countdown_task)
+                    self._cancel_task(room.timeout_task)
                     room.countdown_task = None
+                    room.timeout_task = None
                     room.countdown_start_at = None
                     room.state = RoomState.FINISHED
                     room.finish_reason = FinishReason.ABANDONED
@@ -732,6 +753,8 @@ class RoomManager:
             ]
             game_abandoned = False
             if not eligible_connected:
+                self._cancel_task(room.timeout_task)
+                room.timeout_task = None
                 room.state = RoomState.FINISHED
                 room.finish_reason = FinishReason.ABANDONED
                 room.winner = None
@@ -782,6 +805,8 @@ class RoomManager:
                 raise RoomError(ErrorCode.WRONG_STATE, "You have already finished.")
             if not player.nav_stack and not player.path:
                 raise RoomError(ErrorCode.WRONG_STATE, "Player has no starting article.")
+            if room.started_at is not None and (move_ts - room.started_at) >= RACE_TIME_LIMIT_SECONDS:
+                raise RoomError(ErrorCode.WRONG_STATE, "The race time limit has expired.")
             current_title = player.nav_stack[-1] if player.nav_stack else player.path[-1].title
 
         try:
@@ -836,6 +861,8 @@ class RoomManager:
             )
             if active_title != current_title:
                 raise RoomError(ErrorCode.WRONG_STATE, "Your current article changed.")
+            if room.started_at is not None and (move_ts - room.started_at) >= RACE_TIME_LIMIT_SECONDS:
+                raise RoomError(ErrorCode.WRONG_STATE, "The race time limit has expired.")
 
             started_at = room.started_at if room.started_at is not None else move_ts
             elapsed_ms = max(0, int(round((move_ts - started_at) * 1000)))
@@ -852,6 +879,8 @@ class RoomManager:
 
             won = bool(room.end and next_article.canonical_title == room.end.title)
             if won:
+                self._cancel_task(room.timeout_task)
+                room.timeout_task = None
                 player.finished = True
                 room.winner = player.username
                 room.finish_reason = FinishReason.WINNER
@@ -901,6 +930,8 @@ class RoomManager:
                     ErrorCode.INVALID_MOVE,
                     "Cannot go back from the starting article.",
                 )
+            if room.started_at is not None and (move_ts - room.started_at) >= RACE_TIME_LIMIT_SECONDS:
+                raise RoomError(ErrorCode.WRONG_STATE, "The race time limit has expired.")
             stack_len = len(player.nav_stack)
             current_title = player.nav_stack[-1]
             prev_title = player.nav_stack[-2]
@@ -926,6 +957,8 @@ class RoomManager:
                 raise RoomError(ErrorCode.WRONG_STATE, "Move is no longer valid.")
             if len(player.nav_stack) != stack_len or player.nav_stack[-1] != current_title:
                 raise RoomError(ErrorCode.WRONG_STATE, "Your current article changed.")
+            if room.started_at is not None and (move_ts - room.started_at) >= RACE_TIME_LIMIT_SECONDS:
+                raise RoomError(ErrorCode.WRONG_STATE, "The race time limit has expired.")
 
             player.nav_stack.pop()
             started_at = room.started_at if room.started_at is not None else move_ts
@@ -972,6 +1005,10 @@ class RoomManager:
                 player.disqualified = False
                 player.in_flight_prefetches = 0
 
+            self._cancel_task(room.countdown_task)
+            self._cancel_task(room.timeout_task)
+            room.countdown_task = None
+            room.timeout_task = None
             room.state = RoomState.LOBBY
             room.started_at = None
             room.countdown_start_at = None
@@ -980,6 +1017,50 @@ class RoomManager:
             room.winner = None
             room.prefetch_timestamps.clear()
             return room
+
+    async def timeout_race(
+        self,
+        code: str,
+        force_now: float | None = None,
+    ) -> GameOverMessage | None:
+        """End a RUNNING race with FinishReason.TIMEOUT and no winner once time expires."""
+        room = self.get_room(code)
+        if room is None:
+            return None
+
+        async with room.lock:
+            if room.state != RoomState.RUNNING or room.started_at is None:
+                return None
+            now = force_now if force_now is not None else self._now()
+            if (now - room.started_at) < RACE_TIME_LIMIT_SECONDS:
+                return None
+            self._cancel_task(room.timeout_task)
+            room.timeout_task = None
+            room.state = RoomState.FINISHED
+            room.finish_reason = FinishReason.TIMEOUT
+            room.winner = None
+            room.finished_at = now
+            return self.build_game_over_message(room)
+
+    async def timeout_expired_races(self) -> list[tuple[str, GameOverMessage]]:
+        """Transition all RUNNING rooms past RACE_TIME_LIMIT_SECONDS to FINISHED(TIMEOUT)."""
+        now = self._now()
+        timed_out: list[tuple[str, GameOverMessage]] = []
+        for code, room in list(self.rooms.items()):
+            async with room.lock:
+                if (
+                    room.state == RoomState.RUNNING
+                    and room.started_at is not None
+                    and (now - room.started_at) >= RACE_TIME_LIMIT_SECONDS
+                ):
+                    self._cancel_task(room.timeout_task)
+                    room.timeout_task = None
+                    room.state = RoomState.FINISHED
+                    room.finish_reason = FinishReason.TIMEOUT
+                    room.winner = None
+                    room.finished_at = now
+                    timed_out.append((code, self.build_game_over_message(room)))
+        return timed_out
 
     async def authorize_prefetch(
         self,
@@ -1099,19 +1180,31 @@ class RoomManager:
                         )
 
                 if (
+                    room.state == RoomState.RUNNING
+                    and room.started_at is not None
+                    and (now - room.started_at) >= RACE_TIME_LIMIT_SECONDS
+                ):
+                    self._cancel_task(room.timeout_task)
+                    room.timeout_task = None
+                    room.state = RoomState.FINISHED
+                    room.finish_reason = FinishReason.TIMEOUT
+                    room.winner = None
+                    room.finished_at = now
+
+                if (
                     room.empty_since is not None
                     and (now - room.empty_since) >= EMPTY_ROOM_TTL_SECONDS
                 ):
-                    if room.countdown_task and not room.countdown_task.done():
-                        room.countdown_task.cancel()
+                    self._cancel_task(room.countdown_task)
+                    self._cancel_task(room.timeout_task)
                     rooms_to_delete.append(code)
                 elif (
                     room.state == RoomState.FINISHED
                     and room.finished_at is not None
                     and (now - room.finished_at) >= FINISHED_ROOM_TTL_SECONDS
                 ):
-                    if room.countdown_task and not room.countdown_task.done():
-                        room.countdown_task.cancel()
+                    self._cancel_task(room.countdown_task)
+                    self._cancel_task(room.timeout_task)
                     rooms_to_delete.append(code)
 
         for code in rooms_to_delete:

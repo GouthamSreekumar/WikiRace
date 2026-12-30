@@ -45,6 +45,7 @@ from app.models import (
     TabSwitchedMessage,
     UpdateConfigMessage,
 )
+from app import rooms as rooms_mod
 from app.rooms import MoveOutcome, RoomError, RoomManager
 from app.wiki import CachedArticle, WikiClient, WikiError
 
@@ -184,6 +185,31 @@ def _spawn_bg_task(app_state: Any, coro: Any) -> None:
         task.add_done_callback(bg_tasks.discard)
 
 
+async def _run_race_timeout(
+    room_code: str,
+    started_at: float,
+    room_manager: RoomManager,
+    hub: ConnectionHub,
+) -> None:
+    """Wait for the configured race time limit then finish with FinishReason.TIMEOUT."""
+    try:
+        limit = rooms_mod.RACE_TIME_LIMIT_SECONDS
+        wall_deadline = time.time() + limit
+        while True:
+            remaining = wall_deadline - time.time()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(remaining)
+        game_over = await room_manager.timeout_race(
+            room_code,
+            force_now=started_at + limit,
+        )
+        if game_over is not None:
+            await hub.broadcast(room_code, game_over)
+    except asyncio.CancelledError:
+        return
+
+
 async def _run_countdown_and_start(
     room_code: str,
     start_at: float,
@@ -209,6 +235,9 @@ async def _run_countdown_and_start(
         end_title = room.end.title if room.end else ""
         end_summary = room_manager.article_summary(room.end)
         started_at = room.started_at or time.time()
+        room.timeout_task = asyncio.create_task(
+            _run_race_timeout(room.code, started_at, room_manager, hub)
+        )
 
         send_tasks = []
         for player in room_manager.connected_players(room):
@@ -218,6 +247,7 @@ async def _run_countdown_and_start(
                 end_title=end_title,
                 end_summary=end_summary,
                 disqualify_on_tab_switch=room.disqualify_on_tab_switch,
+                time_limit_seconds=rooms_mod.RACE_TIME_LIMIT_SECONDS,
                 article=article_payload,
                 your_path=[
                     PathStepPayload(
@@ -661,7 +691,7 @@ async def websocket_endpoint(
     try:
         while True:
             raw_text = await websocket.receive_text()
-            received_at = time.time()
+            received_at = room_manager._now()
             should_close = await _handle_client_message(
                 raw_text=raw_text,
                 received_at=received_at,

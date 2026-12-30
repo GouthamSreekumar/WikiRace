@@ -92,9 +92,12 @@ def _build_static_assets() -> tuple[str, dict[str, tuple[bytes, str]]]:
 
 
 async def _cleanup_loop(room_manager: RoomManager, hub: ConnectionHub) -> None:
-    """Periodically evict expired disconnects and delete empty/stale rooms."""
+    """Periodically time out expired races, evict stale disconnects, and delete old rooms."""
     while True:
         await asyncio.sleep(CLEANUP_INTERVAL_SECONDS)
+        timed_out = await room_manager.timeout_expired_races()
+        for room_code, game_over in timed_out:
+            await hub.broadcast(room_code, game_over)
         notices = await room_manager.cleanup_expired()
         for notice in notices:
             await hub.broadcast(
@@ -160,6 +163,7 @@ def create_app(
             lag_task.cancel()
             if css_task is not None:
                 css_task.cancel()
+            rm.cancel_all_tasks()
             for task in list(bg_tasks):
                 task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

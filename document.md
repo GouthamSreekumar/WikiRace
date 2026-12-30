@@ -61,6 +61,7 @@ stateDiagram-v2
     COUNTDOWN --> FINISHED: "all connected players quit/disconnect (ABANDONED)"
     RUNNING --> FINISHED: "first move reaches target (WINNER)"
     RUNNING --> FINISHED: "0 connected non-disqualified players left (ABANDONED)"
+    RUNNING --> FINISHED: "RACE_TIME_LIMIT_SECONDS elapsed (TIMEOUT, no winner)"
     FINISHED --> LOBBY: "play_again (host)"
 ```
 
@@ -76,7 +77,8 @@ stateDiagram-v2
   - On socket drop, `disconnect_player` sets `connected = False` and records `disconnected_at` (unless already `quit` or `permanently_removed`).
   - Reclaiming an existing disconnected username within the grace window requires `{"type": "auth", "token": "..."}` as the **first WebSocket message** (never in the URL query string). Sockets connecting for an existing username that fail to send `auth` within `RECONNECT_AUTH_TIMEOUT_SECONDS` (`5.0s`), send another message first, or fail constant-time `hmac.compare_digest` verification receive `auth_required` / `invalid_token` and are closed (`4001`).
   - If the host leaves or disconnects, host ownership transfers to the first remaining connected active player (or first active player if none are connected).
-  - A background cleanup loop (`CLEANUP_INTERVAL_SECONDS = 10.0` in `app/main.py`) runs `cleanup_expired()`:
+  - A background cleanup loop (`CLEANUP_INTERVAL_SECONDS = 10.0` in `app/main.py`) runs `timeout_expired_races()` and `cleanup_expired()`:
+    - Active races also schedule a per-room `timeout_task` (`_run_race_timeout`) for `RACE_TIME_LIMIT_SECONDS` (default `600` seconds / 10 minutes), ending the race with `FinishReason.TIMEOUT` and `winner=None`. Late moves past the deadline are rejected with `wrong_state`, and the UI shows a live `#race-countdown` (`Time Left`) in the race header (highlighted urgent in the final 60s).
     - Disconnected players past `RECONNECT_GRACE_SECONDS = 60.0` are marked `permanently_removed = True` and broadcast as `player_left(permanent=True, reason="timeout")`.
     - Empty rooms older than `EMPTY_ROOM_TTL_SECONDS = 600.0` (10 min) are deleted.
     - Finished rooms older than `FINISHED_ROOM_TTL_SECONDS = 1800.0` (30 min) with no connected players are deleted.
@@ -161,15 +163,15 @@ Connect at: `ws(s)://<host>/ws/{room_code}?username={username}`
 
 #### Server -> Client
 - `ping`: `{"type": "ping"}`
-- `room_state`: Snapshot sent on join/reconnect/play_again (`code`, `state`, `host`, `you`, `reconnect_token` on initial join only, `start`, `end`, `disqualify_on_tab_switch`, `started_at`, `countdown_start_at`, `server_now`, `players`, `your_path`, `can_go_back`, `current_article`, `results`). Hides `your_path` (`[]`) and `current_article` (`None`) during `LOBBY` and `COUNTDOWN`.
+- `room_state`: Snapshot sent on join/reconnect/play_again (`code`, `state`, `host`, `you`, `reconnect_token` on initial join only, `start`, `end`, `disqualify_on_tab_switch`, `started_at`, `countdown_start_at`, `server_now`, `time_limit_seconds`, `players`, `your_path`, `can_go_back`, `current_article`, `results`). Hides `your_path` (`[]`) and `current_article` (`None`) during `LOBBY` and `COUNTDOWN`.
 - `config_updated`: `{"type": "config_updated", "start": ..., "end": ..., "disqualify_on_tab_switch": bool}`
 - `player_joined` / `player_reconnected` / `player_left`: Includes `username`, `host`, `players`, `permanent`, and optional `reason` (`"quit"` | `"timeout"`).
 - `countdown_started`: `{"type": "countdown_started", "start_at": float, "server_now": float}`
-- `game_started`: Includes `started_at`, `start_title`, `end_title`, `end_summary`, `disqualify_on_tab_switch`, `article`, `your_path`, `players`.
+- `game_started`: Includes `started_at`, `start_title`, `end_title`, `end_summary`, `disqualify_on_tab_switch`, `time_limit_seconds`, `article`, `your_path`, `players`.
 - `player_disqualified`: `{"type": "player_disqualified", "username": str, "players": [...]}`
 - `move_accepted`: Sent only to the moving player (`step`, `clicks`, `can_go_back`, `article`) for both `move` and `back`.
 - `player_progress`: Broadcast to room (`username`, `clicks`, `players`) without leaking path/current article.
-- `game_over`: `{"type": "game_over", "reason": "winner" | "abandoned", "winner": str | null, "elapsed_ms": int | null, "end_title": str | null, "results": [...]}`
+- `game_over`: `{"type": "game_over", "reason": "winner" | "abandoned" | "timeout", "winner": str | null, "elapsed_ms": int | null, "end_title": str | null, "results": [...]}`
 - `error`: `{"type": "error", "code": ErrorCode, "message": str}`. `ErrorCode` values: `room_not_found`, `room_full`, `duplicate_username`, `invalid_username`, `game_in_progress`, `not_host`, `wrong_state`, `invalid_config`, `invalid_namespace`, `invalid_move`, `wiki_error`, `invalid_message`, `auth_required`, `invalid_token`.
 
 ---
@@ -188,6 +190,7 @@ Connect at: `ws(s)://<host>/ws/{room_code}?username={username}`
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `RACE_TIME_LIMIT_SECONDS` | `600` (10 minutes) | Maximum duration of a running race before ending with `FinishReason.TIMEOUT`. |
 | `ARTICLE_CACHE_MAX_BYTES` | `157286400` (150 MiB) | Maximum memory budget for compressed cached Wikipedia articles. |
 | `ARTICLE_CACHE_TTL_SECONDS` | `21600` (6 hours) | TTL for article, redirect, backlink, and summary caches. |
 | `DEBUG_STATS_TOKEN` | *(unset)* | Enables `GET /debug/stats` when non-empty; matched with `hmac.compare_digest`. |

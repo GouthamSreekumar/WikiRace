@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+import app.rooms as rooms_mod
 from app import ws_handlers
 from app.main import create_app
 from app.rooms import RoomManager
@@ -581,6 +582,59 @@ def test_websocket_back_move_and_reconnect() -> None:
                     err_fin = ws_alice_re.receive_json()
                     assert err_fin["type"] == "error"
                     assert err_fin["code"] == "wrong_state"
+
+
+def test_websocket_race_timeout_ends_match_with_no_winner(monkeypatch) -> None:
+    monkeypatch.setattr(rooms_mod, "RACE_TIME_LIMIT_SECONDS", 0.15)
+    client, rm, _ = _build_test_client()
+    with client:
+        code = client.post("/api/rooms").json()["code"]
+        with client.websocket_connect(f"/ws/{code}?username=alice") as ws_alice:
+            rs_alice = ws_alice.receive_json()
+            assert rs_alice["time_limit_seconds"] == pytest.approx(0.15)
+
+            with client.websocket_connect(f"/ws/{code}?username=bob") as ws_bob:
+                assert ws_bob.receive_json()["type"] == "room_state"
+                assert ws_alice.receive_json()["type"] == "player_joined"
+
+                ws_alice.send_json({"type": "update_config", "slot": "start", "mode": "manual", "title": "Alpha"})
+                assert ws_alice.receive_json()["type"] == "config_updated"
+                assert ws_bob.receive_json()["type"] == "config_updated"
+                ws_alice.send_json({"type": "update_config", "slot": "end", "mode": "manual", "title": "Gamma"})
+                assert ws_alice.receive_json()["type"] == "config_updated"
+                assert ws_bob.receive_json()["type"] == "config_updated"
+
+                ws_alice.send_json({"type": "start_game"})
+                assert ws_alice.receive_json()["type"] == "countdown_started"
+                assert ws_bob.receive_json()["type"] == "countdown_started"
+
+                gs_alice = ws_alice.receive_json()
+                gs_bob = ws_bob.receive_json()
+                assert gs_alice["type"] == "game_started"
+                assert gs_alice["time_limit_seconds"] == pytest.approx(0.15)
+                assert gs_bob["time_limit_seconds"] == pytest.approx(0.15)
+
+                # Wait for automatic timeout broadcast
+                go_alice = ws_alice.receive_json()
+                go_bob = ws_bob.receive_json()
+                assert go_alice["type"] == "game_over"
+                assert go_alice["reason"] == "timeout"
+                assert go_alice["winner"] is None
+                assert all(not r["finished"] for r in go_alice["results"])
+                assert go_bob["reason"] == "timeout"
+                assert go_bob["winner"] is None
+
+                # Moves rejected after timeout
+                ws_alice.send_json({"type": "move", "title": "Gamma"})
+                err = ws_alice.receive_json()
+                assert err["type"] == "error"
+                assert err["code"] == "wrong_state"
+
+                # Play again returns to LOBBY
+                ws_alice.send_json({"type": "play_again"})
+                assert ws_alice.receive_json()["state"] == "LOBBY"
+                assert ws_bob.receive_json()["state"] == "LOBBY"
+
 
 
 

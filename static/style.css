@@ -760,6 +760,10 @@ input:focus {
   color: var(--wiki-link);
 }
 
+.countdown-urgent {
+  color: var(--danger);
+}
+
 .race-path-bar {
   display: flex;
   align-items: center;

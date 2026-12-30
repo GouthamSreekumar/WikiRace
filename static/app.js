@@ -50,6 +50,7 @@
     yourPath: [],
     canGoBack: false,
     startedAt: null,
+    timeLimitSeconds: 600,
     clockOffset: 0, // server_now - client_now_sec
     countdownStartAt: null,
     movePending: false,
@@ -88,6 +89,13 @@
     setTimeout(() => {
       toast.remove();
     }, 4000);
+  }
+
+  function formatCountdownMs(ms) {
+    const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   }
 
   function formatDurationMs(ms) {
@@ -1203,8 +1211,20 @@
     const update = () => {
       if (!state.startedAt) return;
       const nowSec = Date.now() / 1000 + state.clockOffset;
-      const elapsedMs = Math.max(0, Math.round((nowSec - state.startedAt) * 1000));
+      const elapsedSec = Math.max(0, nowSec - state.startedAt);
+      const elapsedMs = Math.round(elapsedSec * 1000);
       $("race-timer").textContent = formatDurationMs(elapsedMs);
+
+      const countdownEl = $("race-countdown");
+      if (countdownEl) {
+        const limitSec =
+          typeof state.timeLimitSeconds === "number" && state.timeLimitSeconds > 0
+            ? state.timeLimitSeconds
+            : 600;
+        const remainingMs = Math.max(0, Math.ceil((limitSec - elapsedSec) * 1000));
+        countdownEl.textContent = formatCountdownMs(remainingMs);
+        countdownEl.classList.toggle("countdown-urgent", remainingMs <= 60000);
+      }
     };
     update();
     state.raceTimerInterval = setInterval(update, 100);
@@ -1292,6 +1312,9 @@
       subline.textContent = `Reached "${gameOver.end_title || ""}" in ${formatDurationMs(
         gameOver.elapsed_ms
       )} (${clicks} ${clicks === 1 ? "click" : "clicks"}).`;
+    } else if (gameOver.reason === "timeout") {
+      headline.textContent = "Time's up!";
+      subline.textContent = `No player reached "${gameOver.end_title || ""}" before the time limit.`;
     } else {
       headline.textContent = "Race abandoned";
       subline.textContent = "No active players remained to reach the target.";
@@ -1533,6 +1556,9 @@
         state.endConfig = msg.end;
         state.disqualifyOnTabSwitch = Boolean(msg.disqualify_on_tab_switch);
         state.startedAt = msg.started_at;
+        if (typeof msg.time_limit_seconds === "number" && msg.time_limit_seconds > 0) {
+          state.timeLimitSeconds = msg.time_limit_seconds;
+        }
         state.players = msg.players || [];
         state.yourPath = msg.your_path || [];
         state.canGoBack = Boolean(msg.can_go_back);
@@ -1607,6 +1633,9 @@
       case "game_started":
         state.roomState = "RUNNING";
         state.startedAt = msg.started_at;
+        if (typeof msg.time_limit_seconds === "number" && msg.time_limit_seconds > 0) {
+          state.timeLimitSeconds = msg.time_limit_seconds;
+        }
         state.disqualifyOnTabSwitch = Boolean(msg.disqualify_on_tab_switch);
         state.disqualified = false;
         state.startConfig = { title: msg.start_title, mode: state.startConfig?.mode || "manual" };
@@ -1653,6 +1682,8 @@
         renderResultsView(msg);
         if (msg.reason === "winner" && msg.winner) {
           showToast(`${msg.winner} won the race!`, "success");
+        } else if (msg.reason === "timeout") {
+          showToast("Time's up! Race ended with no winner.", "error");
         } else {
           showToast("Race abandoned.", "error");
         }

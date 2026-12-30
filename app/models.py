@@ -40,6 +40,7 @@ class FinishReason(str, Enum):
 
     WINNER = "winner"
     ABANDONED = "abandoned"
+    TIMEOUT = "timeout"
 
 
 class ErrorCode(str, Enum):
@@ -119,6 +120,7 @@ class Room:
     empty_since: float | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     countdown_task: asyncio.Task[None] | None = None
+    timeout_task: asyncio.Task[None] | None = None
     prefetch_timestamps: deque[float] = field(default_factory=deque)
 
 
@@ -338,6 +340,7 @@ class RoomStateMessage(BaseModel):
     started_at: float | None
     countdown_start_at: float | None
     server_now: float
+    time_limit_seconds: float | None = None
     players: list[PlayerPublicPayload]
     your_path: list[PathStepPayload]
     can_go_back: bool = False
@@ -382,6 +385,7 @@ class GameStartedMessage(BaseModel):
     end_title: str
     end_summary: ArticleSummary | None = None
     disqualify_on_tab_switch: bool = False
+    time_limit_seconds: float | None = None
     article: ArticlePayload
     your_path: list[PathStepPayload]
     players: list[PlayerPublicPayload]
