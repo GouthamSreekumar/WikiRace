@@ -3,6 +3,7 @@
     "head": "round",
     "eyes": "dots",
     "eyebrows": "neutral",
+    "nose": "none",
     "mouth": "smile",
     "hair": "parted",
     "hair_color": "#2a262c",
@@ -21,7 +22,14 @@
       "options": [
         { "id": "round", "label": "Round" },
         { "id": "oval", "label": "Oval" },
-        { "id": "square", "label": "Square" }
+        { "id": "square", "label": "Square" },
+        { "id": "wide", "label": "Wide" },
+        { "id": "long", "label": "Tall" },
+        { "id": "heart", "label": "Heart" },
+        { "id": "diamond", "label": "Diamond" },
+        { "id": "pear", "label": "Pear" },
+        { "id": "chiseled", "label": "Chiseled" },
+        { "id": "hex", "label": "Hex" }
       ]
     },
     {
@@ -38,7 +46,17 @@
         { "id": "x_eyes", "label": "X-Eyes" },
         { "id": "squint", "label": "Squint" },
         { "id": "side_eye", "label": "Side-Eye" },
-        { "id": "stars", "label": "Starry" }
+        { "id": "stars", "label": "Starry" },
+        { "id": "hearts", "label": "Hearts" },
+        { "id": "spiral", "label": "Hypno" },
+        { "id": "lashed", "label": "Lashed" },
+        { "id": "angry", "label": "Fierce" },
+        { "id": "sad", "label": "Puppy" },
+        { "id": "bored", "label": "Bored" },
+        { "id": "dizzy", "label": "Dizzy" },
+        { "id": "money", "label": "Money" },
+        { "id": "cyclops", "label": "Cyclops" },
+        { "id": "cat_eyes", "label": "Cat Slit" }
       ]
     },
     {
@@ -53,7 +71,27 @@
         { "id": "furrowed", "label": "Focused" },
         { "id": "thick", "label": "Bold" },
         { "id": "unibrow", "label": "Unibrow" },
-        { "id": "worried", "label": "Concerned" }
+        { "id": "worried", "label": "Concerned" },
+        { "id": "skeptical", "label": "Skeptical" },
+        { "id": "cocked", "label": "Cocked" },
+        { "id": "round_dots", "label": "Dots" },
+        { "id": "bushy", "label": "Bushy" },
+        { "id": "thin", "label": "Slender" },
+        { "id": "angled", "label": "Sharp" }
+      ]
+    },
+    {
+      "key": "nose",
+      "label": "Nose",
+      "kind": "choice",
+      "options": [
+        { "id": "none", "label": "None" },
+        { "id": "button", "label": "Button" },
+        { "id": "pointed", "label": "Pointed" },
+        { "id": "round_bulb", "label": "Round" },
+        { "id": "clown", "label": "Clown" },
+        { "id": "wide", "label": "Broad" },
+        { "id": "snub", "label": "Triangle" }
       ]
     },
     {
@@ -72,7 +110,19 @@
         { "id": "tongue", "label": "Tongue Out" },
         { "id": "fangs", "label": "Fangs" },
         { "id": "frown", "label": "Frown" },
-        { "id": "zigzag", "label": "Wavy" }
+        { "id": "zigzag", "label": "Wavy" },
+        { "id": "big_grin", "label": "Beaming" },
+        { "id": "grimace", "label": "Grimace" },
+        { "id": "scream", "label": "Yell" },
+        { "id": "sad_open", "label": "Sob" },
+        { "id": "kiss", "label": "Kiss" },
+        { "id": "drool", "label": "Drool" },
+        { "id": "bubblegum", "label": "Bubble" },
+        { "id": "zipper", "label": "Zipped" },
+        { "id": "blep", "label": "Blep" },
+        { "id": "toothy_smirk", "label": "Cocky" },
+        { "id": "glum", "label": "Pout" },
+        { "id": "robo_grille", "label": "Synth" }
       ]
     },
     {

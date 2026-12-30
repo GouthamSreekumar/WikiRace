@@ -820,6 +820,7 @@ def test_websocket_avatar_validation_and_persistence() -> None:
             }
             alice_av = {
                 **legacy_alice_av,
+                "nose": "none",
                 "hair_color": "#2a262c",
                 "eye_color": "#1b1c1f",
                 "facial_hair": "none",

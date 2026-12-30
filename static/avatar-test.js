@@ -7,7 +7,7 @@
   const summary = document.getElementById("avatar-catalog-summary");
   summary.textContent =
     `${av.HEAD_OPTIONS.length} heads, ${av.EYE_OPTIONS.length} eyes, ${av.EYEBROW_OPTIONS.length - 1} eyebrows (+none), ` +
-    `${av.MOUTH_OPTIONS.length} mouths, ${av.HAIR_OPTIONS.length - 1} hairstyles (+none), ` +
+    `${av.NOSE_OPTIONS.length - 1} noses (+none), ${av.MOUTH_OPTIONS.length} mouths, ${av.HAIR_OPTIONS.length - 1} hairstyles (+none), ` +
     `${av.HAIR_COLOR_OPTIONS.length} hair colours, ${av.EYE_COLOR_OPTIONS.length} eye colours, ` +
     `${av.FACIAL_HAIR_OPTIONS.length - 1} facial hair (+none), ${av.FACE_DETAILS_OPTIONS.length - 1} face details (+none), ` +
     `${av.ACCESSORY_OPTIONS.length - 1} accessories (+none), ${av.FACE_COLOR_OPTIONS.length} face colours, ` +
@@ -140,6 +140,11 @@
       for (const brow of av.EYEBROW_OPTIONS) {
         exprGrid.appendChild(
           createPairCard(`Brow: ${brow.label}`, { ...av.defaultAvatar(), eyebrows: brow.id })
+        );
+      }
+      for (const nose of av.NOSE_OPTIONS) {
+        exprGrid.appendChild(
+          createPairCard(`Nose: ${nose.label}`, { ...av.defaultAvatar(), nose: nose.id })
         );
       }
       for (const mouth of av.MOUTH_OPTIONS) {

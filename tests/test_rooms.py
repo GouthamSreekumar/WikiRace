@@ -865,6 +865,24 @@ async def test_avatar_validation_state_lock_and_rate_limit() -> None:
         step_b_av.model_copy(update={"face_color": "#a7f3d0", "eye_color": "#06b6d4"}),
     )
 
+    # Batch 3: 10 head shapes, 7 nose styles (default "none"), 20 eyes, 14 eyebrows, 24 mouths
+    assert AvatarConfig(head="oval").nose == "none"
+    clock.advance(10.1)
+    for h in ("wide", "long", "heart", "diamond", "pear", "chiseled", "hex"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"head": h}))
+    for n in ("button", "clown", "snub"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"nose": n}))
+    clock.advance(10.1)
+    for e in ("hearts", "cyclops", "cat_eyes", "money"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"eyes": e}))
+    for eb in ("skeptical", "round_dots", "bushy", "angled"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"eyebrows": eb}))
+    clock.advance(10.1)
+    for m in ("big_grin", "bubblegum", "robo_grille", "zipper"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"mouth": m}))
+    with pytest.raises(ValidationError):
+        AvatarConfig(nose="pinocchio")
+
 
 
 
