@@ -130,13 +130,36 @@
       "label": "Hair",
       "kind": "choice",
       "options": [
-        { "id": "none", "label": "None" },
+        { "id": "none", "label": "Bald" },
+        { "id": "bald_shine", "label": "Bald Shine" },
+        { "id": "buzz", "label": "Buzz Cut" },
         { "id": "short", "label": "Short" },
-        { "id": "curly", "label": "Curly" },
+        { "id": "crew", "label": "Crew Quiff" },
+        { "id": "fade", "label": "Flat Top" },
+        { "id": "parted", "label": "Side Part" },
+        { "id": "curtains", "label": "Curtains" },
+        { "id": "single_curl", "label": "Single Curl" },
+        { "id": "undercut", "label": "Side Sweep" },
+        { "id": "pompadour", "label": "Pompadour" },
+        { "id": "mohawk", "label": "Mohawk" },
         { "id": "spiky", "label": "Spiky" },
+        { "id": "shag", "label": "Messy Shag" },
+        { "id": "curly", "label": "Curly" },
+        { "id": "coily", "label": "Coily" },
+        { "id": "afro", "label": "Afro" },
+        { "id": "puff", "label": "Afro Puff" },
         { "id": "bob", "label": "Bob" },
-        { "id": "parted", "label": "Parted" },
-        { "id": "bun", "label": "Bun" }
+        { "id": "hime", "label": "Hime Cut" },
+        { "id": "long_straight", "label": "Long Straight" },
+        { "id": "long_wavy", "label": "Long Wavy" },
+        { "id": "bun", "label": "Top Bun" },
+        { "id": "twin_buns", "label": "Space Buns" },
+        { "id": "high_ponytail", "label": "Ponytail" },
+        { "id": "side_ponytail", "label": "Side Tail" },
+        { "id": "pigtails", "label": "Pigtails" },
+        { "id": "braids", "label": "Box Braids" },
+        { "id": "twin_braids", "label": "Twin Braids" },
+        { "id": "locs", "label": "Locs" }
       ]
     },
     {
@@ -191,8 +214,15 @@
         { "id": "none", "label": "None" },
         { "id": "handlebar", "label": "Handlebar" },
         { "id": "walrus", "label": "Walrus" },
+        { "id": "chevron", "label": "Chevron" },
+        { "id": "pencil", "label": "Pencil" },
+        { "id": "dali", "label": "Dali" },
+        { "id": "soul_patch", "label": "Soul Patch" },
         { "id": "goatee", "label": "Goatee" },
-        { "id": "full_beard", "label": "Beard" }
+        { "id": "anchor", "label": "Van Dyke" },
+        { "id": "chinstrap", "label": "Chinstrap" },
+        { "id": "mutton_chops", "label": "Chops" },
+        { "id": "full_beard", "label": "Full Beard" }
       ]
     },
     {

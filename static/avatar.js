@@ -1470,11 +1470,53 @@
     },
   };
 
+  function headTopY(head) {
+    if (head === "long") return 22.5;
+    if (head === "diamond") return 23;
+    if (head === "oval") return 24;
+    if (head === "pear" || head === "hex") return 25;
+    if (head === "wide") return 27.5;
+    if (head === "heart") return 26.5;
+    return 26;
+  }
+
+  function fittedHairCrownBand(group, head, hairStyle, lift, bangCurveY = 28) {
+    const outer = buildFittedHairOuterArc(head, lift);
+    const xL = outer[0].x;
+    const xEdgeR31 = +(50 + headHalfWidthAtY(head, 31) - 0.4).toFixed(2);
+    const xEdgeL31 = +(50 - headHalfWidthAtY(head, 31) + 0.4).toFixed(2);
+    const xMidR = +(50 + headHalfWidthAtY(head, 36.5) - 0.3).toFixed(2);
+    const xMidL = +(50 - headHalfWidthAtY(head, 36.5) + 0.3).toFixed(2);
+    const cmds = outer.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ");
+    group.appendChild(
+      svgEl("path", {
+        d: `${cmds} Q${xMidR} 36.5 ${xEdgeR31} 31 Q50 ${bangCurveY} ${xEdgeL31} 31 Q${xMidL} 36.5 ${xL} 44 Z`,
+        fill: hairStyle.fill,
+        stroke: hairStyle.stroke,
+        "stroke-width": hairStyle.strokeWidth,
+        "stroke-linejoin": "round",
+        "data-part": "hair-front",
+      })
+    );
+  }
+
+  const CROWN_BACK_HAIRS = new Set([
+    "bun",
+    "twin_buns",
+    "puff",
+    "high_ponytail",
+    "side_ponytail",
+  ]);
+
   const HAIR_BACK_RENDERERS = {
-    bob(group, hairStyle) {
+    bob(group, hairStyle, head = "round") {
+      const w50 = Math.max(25, headHalfWidthAtY(head, 50));
+      const xL = +(50 - w50 - 3.2).toFixed(2);
+      const xR = +(50 + w50 + 3.2).toFixed(2);
+      const top = +(headTopY(head) - 8.5).toFixed(2);
       group.appendChild(
         svgEl("path", {
-          d: "M21 50 C19 25 32 16 50 16 C68 16 81 25 79 50 L82 72 C76 76 70 76 68 70 L68 50 L32 50 L32 70 C30 76 24 76 18 72 Z",
+          d: `M${xL} 50 C${xL - 2} ${top + 8} ${xL + 11} ${top} 50 ${top} C${xR - 11} ${top} ${xR + 2} ${top + 8} ${xR} 50 L${xR + 3} 73 C${xR - 3} 77 ${xR - 8} 76 ${xR - 9} 69 L${xR - 9} 50 L${xL + 9} 50 L${xL + 9} 69 C${xL + 8} 76 ${xL + 3} 77 ${xL - 3} 73 Z`,
           fill: hairStyle.fill,
           stroke: hairStyle.stroke,
           "stroke-width": hairStyle.strokeWidth,
@@ -1482,10 +1524,14 @@
         })
       );
     },
-    curly(group, hairStyle) {
+    hime(group, hairStyle, head = "round") {
+      const w54 = Math.max(25, headHalfWidthAtY(head, 54));
+      const xL = +(50 - w54 - 3.5).toFixed(2);
+      const xR = +(50 + w54 + 3.5).toFixed(2);
+      const top = +(headTopY(head) - 8).toFixed(2);
       group.appendChild(
         svgEl("path", {
-          d: "M22 48 C15 44 16 32 24 29 C23 20 34 14 42 18 C47 11 58 11 62 18 C71 15 80 22 77 31 C85 35 84 46 77 50 L74 60 L26 60 Z",
+          d: `M${xL} 52 C${xL - 1} ${top + 10} 34 ${top} 50 ${top} C66 ${top} ${xR + 1} ${top + 10} ${xR} 52 L${xR + 2} 96 L${xL - 2} 96 Z`,
           fill: hairStyle.fill,
           stroke: hairStyle.stroke,
           "stroke-width": hairStyle.strokeWidth,
@@ -1493,11 +1539,129 @@
         })
       );
     },
-    bun(group, hairStyle) {
+    long_straight(group, hairStyle, head = "round") {
+      HAIR_BACK_RENDERERS.hime(group, hairStyle, head);
+    },
+    long_wavy(group, hairStyle, head = "round") {
+      const w54 = Math.max(25, headHalfWidthAtY(head, 54));
+      const xL = +(50 - w54 - 4.5).toFixed(2);
+      const xR = +(50 + w54 + 4.5).toFixed(2);
+      const top = +(headTopY(head) - 8).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d:
+            `M${xL} 50 C${xL - 2} ${top + 8} 34 ${top} 50 ${top} C66 ${top} ${xR + 2} ${top + 8} ${xR} 50 ` +
+            `Q${xR + 7} 63 ${xR + 2} 75 Q${xR + 7} 86 ${xR + 1} 98 L${xL - 1} 98 ` +
+            `Q${xL - 7} 86 ${xL - 2} 75 Q${xL - 7} 63 ${xL} 50 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+        })
+      );
+    },
+    shag(group, hairStyle, head = "round") {
+      const w50 = Math.max(25, headHalfWidthAtY(head, 50));
+      const xL = +(50 - w50 - 4).toFixed(2);
+      const xR = +(50 + w50 + 4).toFixed(2);
+      const top = +(headTopY(head) - 8).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 46 C${xL} ${top + 8} 35 ${top} 50 ${top} C65 ${top} ${xR} ${top + 8} ${xR} 46 L${xR + 7} 60 L${xR - 1} 65 L${xR + 3} 74 L${xR - 8} 70 L${xL + 8} 70 L${xL - 3} 74 L${xL + 1} 65 L${xL - 7} 60 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+        })
+      );
+    },
+    curly(group, hairStyle, head = "round") {
+      const w48 = Math.max(25, headHalfWidthAtY(head, 48));
+      const xL = +(50 - w48 - 4).toFixed(2);
+      const xR = +(50 + w48 + 4).toFixed(2);
+      const top = +(headTopY(head) - 10).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 48 C${xL - 7} 44 ${xL - 6} 32 ${xL + 2} 29 C${xL + 1} ${top + 5} 34 ${top} 42 ${top + 4} C47 ${top - 3} 58 ${top - 3} 62 ${top + 4} C71 ${top + 1} ${xR + 3} 22 ${xR - 1} 31 C${xR + 7} 35 ${xR + 6} 46 ${xR} 50 L${xR - 3} 62 L${xL + 3} 62 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+        })
+      );
+    },
+    coily(group, hairStyle, head = "round") {
+      const w46 = Math.max(25, headHalfWidthAtY(head, 46));
+      const xL = +(50 - w46 - 4.5).toFixed(2);
+      const xR = +(50 + w46 + 4.5).toFixed(2);
+      const top = +(headTopY(head) - 8).toFixed(2);
+      const puffs = [
+        [xL + 2, 46, 7.5],
+        [xL + 1, 34, 8],
+        [xL + 9, top + 7, 8.2],
+        [50, top + 4, 9],
+        [xR - 9, top + 7, 8.2],
+        [xR - 1, 34, 8],
+        [xR - 2, 46, 7.5],
+      ];
+      for (const [cx, cy, r] of puffs) {
+        group.appendChild(
+          svgEl("circle", {
+            cx,
+            cy,
+            r,
+            fill: hairStyle.fill,
+            stroke: hairStyle.stroke,
+            "stroke-width": hairStyle.strokeWidth,
+          })
+        );
+      }
+      group.appendChild(
+        svgEl("rect", {
+          x: xL + 4,
+          y: top + 6,
+          width: xR - xL - 8,
+          height: 36,
+          rx: 10,
+          fill: hairStyle.fill,
+        })
+      );
+    },
+    afro(group, hairStyle, head = "round") {
+      const w50 = Math.max(26, headHalfWidthAtY(head, 50));
+      const rx = +(w50 + 13).toFixed(2);
+      const cy = +(headTopY(head) + 17).toFixed(2);
+      group.appendChild(
+        svgEl("ellipse", {
+          cx: 50,
+          cy,
+          rx,
+          ry: 31,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+        })
+      );
+    },
+    puff(group, hairStyle, head = "round") {
+      const top = +(headTopY(head) - 9).toFixed(2);
       group.appendChild(
         svgEl("circle", {
           cx: 50,
-          cy: 15,
+          cy: top,
+          r: 15.5,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+        })
+      );
+    },
+    bun(group, hairStyle, head = "round") {
+      const top = +(headTopY(head) - 9.5).toFixed(2);
+      group.appendChild(
+        svgEl("circle", {
+          cx: 50,
+          cy: top,
           r: 10.5,
           fill: hairStyle.fill,
           stroke: hairStyle.stroke,
@@ -1505,10 +1669,217 @@
         })
       );
     },
+    twin_buns(group, hairStyle, head = "round") {
+      const top = +(headTopY(head) - 5.5).toFixed(2);
+      const offset = +(Math.max(21, headHalfWidthAtY(head, 32) + 4)).toFixed(2);
+      for (const cx of [50 - offset, 50 + offset]) {
+        group.appendChild(
+          svgEl("circle", {
+            cx,
+            cy: top,
+            r: 10.5,
+            fill: hairStyle.fill,
+            stroke: hairStyle.stroke,
+            "stroke-width": hairStyle.strokeWidth,
+          })
+        );
+      }
+    },
+    high_ponytail(group, hairStyle, head = "round") {
+      const top = +(headTopY(head) - 10).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M50 ${top} C68 ${top - 5} 88 ${top + 6} 85 45 C82 54 74 52 72 42 C72 26 62 21 50 22 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+        })
+      );
+    },
+    side_ponytail(group, hairStyle, head = "round") {
+      const edgeX = +(50 + headHalfWidthAtY(head, 36)).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${edgeX - 4} 32 C${edgeX + 12} 22 ${edgeX + 19} 40 ${edgeX + 14} 66 C${edgeX + 8} 69 ${edgeX + 3} 62 ${edgeX + 5} 48 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+        })
+      );
+      group.appendChild(
+        svgEl("rect", {
+          x: edgeX - 1,
+          y: 30,
+          width: 4.5,
+          height: 6,
+          rx: 2,
+          fill: "#ef4444",
+          stroke: "#1f2328",
+          "stroke-width": 1.3,
+        })
+      );
+    },
+    pigtails(group, hairStyle, head = "round") {
+      const w44 = headHalfWidthAtY(head, 44);
+      for (const dir of [-1, 1]) {
+        const ax = +(50 + dir * (w44 - 1)).toFixed(2);
+        group.appendChild(
+          svgEl("path", {
+            d: `M${ax} 44 C${ax + dir * 13} 42 ${ax + dir * 18} 62 ${ax + dir * 13} 79 C${ax + dir * 5} 80 ${ax + dir * 2} 66 ${ax + dir * 2} 54 Z`,
+            fill: hairStyle.fill,
+            stroke: hairStyle.stroke,
+            "stroke-width": hairStyle.strokeWidth,
+            "stroke-linejoin": "round",
+          })
+        );
+        group.appendChild(
+          svgEl("circle", {
+            cx: ax + dir * 2,
+            cy: 45,
+            r: 2.8,
+            fill: "#ec4899",
+            stroke: "#1f2328",
+            "stroke-width": 1.4,
+          })
+        );
+      }
+    },
+    braids(group, hairStyle, head = "round") {
+      const w54 = Math.max(25, headHalfWidthAtY(head, 54));
+      for (const dir of [-1, 1]) {
+        for (const offset of [0, 5.5]) {
+          const cx = +(50 + dir * (w54 + 1.5 + offset)).toFixed(2);
+          group.appendChild(
+            svgEl("rect", {
+              x: cx - 3.2,
+              y: 35,
+              width: 6.4,
+              height: 52,
+              rx: 3.2,
+              fill: hairStyle.fill,
+              stroke: hairStyle.stroke,
+              "stroke-width": 1.8,
+            })
+          );
+          for (let yy = 44; yy <= 80; yy += 9) {
+            group.appendChild(
+              svgEl("path", {
+                d: `M${cx - 2.6} ${yy} L${cx + 2.6} ${yy + 2.5}`,
+                stroke: hairStyle.stroke,
+                "stroke-width": 1.3,
+              })
+            );
+          }
+          group.appendChild(
+            svgEl("circle", { cx, cy: 86, r: 2.8, fill: "#fbbf24", stroke: "#1f2328", "stroke-width": 1.3 })
+          );
+        }
+      }
+    },
+    twin_braids(group, hairStyle, head = "round") {
+      const w58 = Math.max(23, headHalfWidthAtY(head, 58));
+      for (const dir of [-1, 1]) {
+        const cx = +(50 + dir * (w58 + 2.5)).toFixed(2);
+        for (const yy of [46, 56, 66, 76]) {
+          group.appendChild(
+            svgEl("ellipse", {
+              cx,
+              cy: yy,
+              rx: 5.2,
+              ry: 6.2,
+              fill: hairStyle.fill,
+              stroke: hairStyle.stroke,
+              "stroke-width": 2.0,
+            })
+          );
+        }
+        group.appendChild(
+          svgEl("path", {
+            d: `M${cx - 3.2} 81 L${cx + 3.2} 81 L${cx} 90 Z`,
+            fill: hairStyle.fill,
+            stroke: hairStyle.stroke,
+            "stroke-width": 1.8,
+            "stroke-linejoin": "round",
+          })
+        );
+        group.appendChild(
+          svgEl("rect", {
+            x: cx - 3.8,
+            y: 78,
+            width: 7.6,
+            height: 3.4,
+            rx: 1.5,
+            fill: "#ef4444",
+            stroke: "#1f2328",
+            "stroke-width": 1.2,
+          })
+        );
+      }
+    },
+    locs(group, hairStyle, head = "round") {
+      const w54 = Math.max(25, headHalfWidthAtY(head, 54));
+      for (const dir of [-1, 1]) {
+        for (const [offset, bottomY] of [
+          [0, 88],
+          [6.5, 83],
+          [12.5, 74],
+        ]) {
+          const cx = +(50 + dir * (w54 + offset)).toFixed(2);
+          group.appendChild(
+            svgEl("rect", {
+              x: cx - 4.0,
+              y: 30,
+              width: 8.0,
+              height: bottomY - 30,
+              rx: 4.0,
+              fill: hairStyle.fill,
+              stroke: hairStyle.stroke,
+              "stroke-width": 1.9,
+            })
+          );
+        }
+      }
+    },
   };
 
   const HAIR_FRONT_RENDERERS = {
     none() {},
+    bald_shine(group, head) {
+      const top = +(headTopY(head) + 5.5).toFixed(2);
+      group.appendChild(
+        svgEl("ellipse", {
+          cx: 41.5,
+          cy: top,
+          rx: 5.8,
+          ry: 2.5,
+          transform: `rotate(-22 41.5 ${top})`,
+          fill: "#ffffff",
+          opacity: "0.75",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    buzz(group, head, hairStyle) {
+      const outer = buildFittedHairOuterArc(head, 1.8);
+      const xL = outer[0].x;
+      const xEdgeR31 = +(50 + headHalfWidthAtY(head, 31) - 0.3).toFixed(2);
+      const xEdgeL31 = +(50 - headHalfWidthAtY(head, 31) + 0.3).toFixed(2);
+      const xMidR = +(50 + headHalfWidthAtY(head, 36.5) - 0.2).toFixed(2);
+      const xMidL = +(50 - headHalfWidthAtY(head, 36.5) + 0.2).toFixed(2);
+      const cmds = outer.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ");
+      group.appendChild(
+        svgEl("path", {
+          d: `${cmds} Q${xMidR} 36.5 ${xEdgeR31} 31 Q50 32.5 ${xEdgeL31} 31 Q${xMidL} 36.5 ${xL} 44 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": Math.min(hairStyle.strokeWidth, 1.8),
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
     short(group, head, hairStyle) {
       const outer = buildFittedHairOuterArc(head, 5.8);
       const xL = outer[0].x;
@@ -1528,10 +1899,15 @@
         })
       );
     },
-    curly(group, _head, hairStyle) {
+    crew(group, head, hairStyle) {
+      const outer = buildFittedHairOuterArc(head, 9.2, -0.15);
+      const xL = outer[0].x;
+      const xEdgeR31 = +(50 + headHalfWidthAtY(head, 31) - 0.5).toFixed(2);
+      const xEdgeL31 = +(50 - headHalfWidthAtY(head, 31) + 0.5).toFixed(2);
+      const cmds = outer.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ");
       group.appendChild(
         svgEl("path", {
-          d: "M23 39 C24 29 30 27 36 28 C41 24 47 24 51 28 C56 24 64 25 67 28.5 C73 27.5 76 32 77 39 C72 26 63 20 50 20 C37 20 28 26 23 39 Z",
+          d: `${cmds} L${xEdgeR31} 31 L58 26 L50 29 L43 26 L${xEdgeL31} 31 Z`,
           fill: hairStyle.fill,
           stroke: hairStyle.stroke,
           "stroke-width": hairStyle.strokeWidth,
@@ -1540,10 +1916,15 @@
         })
       );
     },
-    spiky(group, _head, hairStyle) {
+    fade(group, head, hairStyle) {
+      const top = +(headTopY(head) - 10).toFixed(2);
+      const xL = +(50 - headHalfWidthAtY(head, 40)).toFixed(2);
+      const xR = +(50 + headHalfWidthAtY(head, 40)).toFixed(2);
+      const xBoxL = +(50 - headHalfWidthAtY(head, 31) - 1).toFixed(2);
+      const xBoxR = +(50 + headHalfWidthAtY(head, 31) + 1).toFixed(2);
       group.appendChild(
         svgEl("path", {
-          d: "M22 41 L24 23 L33 27 L41 13 L49 25 L59 12 L65 27 L76 21 L78 41 C72 31 62 28 50 28 C38 28 28 31 22 41 Z",
+          d: `M${xL} 41 L${xBoxL} ${top} L${xBoxR} ${top} L${xR} 41 L${xR - 2} 31.5 L${xL + 2} 31.5 Z`,
           fill: hairStyle.fill,
           stroke: hairStyle.stroke,
           "stroke-width": hairStyle.strokeWidth,
@@ -1551,21 +1932,6 @@
           "data-part": "hair-front",
         })
       );
-    },
-    bob(group, _head, hairStyle) {
-      group.appendChild(
-        svgEl("path", {
-          d: "M23 41 C24 24 35 19 50 19 C65 19 76 24 77 41 C69 30 59 28 50 28 C41 28 31 30 23 41 Z",
-          fill: hairStyle.fill,
-          stroke: hairStyle.stroke,
-          "stroke-width": hairStyle.strokeWidth,
-          "stroke-linejoin": "round",
-          "data-part": "hair-front",
-        })
-      );
-    },
-    bun(group, head, hairStyle) {
-      HAIR_FRONT_RENDERERS.bob(group, head, hairStyle);
     },
     parted(group, head, hairStyle) {
       const outer = buildFittedHairOuterArc(head, 7.2, 0.55);
@@ -1591,6 +1957,212 @@
           "data-part": "hair-front",
         })
       );
+    },
+    curtains(group, head, hairStyle) {
+      const outer = buildFittedHairOuterArc(head, 7.8);
+      const xL = outer[0].x;
+      const xR = outer[outer.length - 1].x;
+      const top = headTopY(head);
+      const cmds = outer.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ");
+      group.appendChild(
+        svgEl("path", {
+          d: `${cmds} Q${xR - 5} 34 50 ${+(top + 2).toFixed(2)} Q${xL + 5} 34 ${xL} 44 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    single_curl(group, head, hairStyle) {
+      const top = +(headTopY(head) + 0.5).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M50 ${top} C59 ${top - 7} 61 ${top + 9} 49 ${top + 11} C44 ${top + 11} 45 ${top + 6} 50 ${top + 6}`,
+          fill: "none",
+          stroke: hairStyle.fill,
+          "stroke-width": 4.2,
+          "stroke-linecap": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    undercut(group, head, hairStyle) {
+      const outer = buildFittedHairOuterArc(head, 8.5, 0.7);
+      const xL = outer[0].x;
+      const xR = outer[outer.length - 1].x;
+      const cmds = outer.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ");
+      group.appendChild(
+        svgEl("path", {
+          d: `${cmds} Q${xR - 4} 33 56 26 Q38 30 ${xL} 44 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    pompadour(group, head, hairStyle) {
+      const w38 = headHalfWidthAtY(head, 38);
+      const top = +(headTopY(head) - 14).toFixed(2);
+      const xL = +(50 - w38).toFixed(2);
+      const xR = +(50 + w38).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 40 C${xL - 3} ${top + 10} 38 ${top - 2} 58 ${top + 2} C74 ${top + 5} ${xR + 6} 24 ${xR} 38 C${xR - 6} 28 ${xL + 8} 29 ${xL} 40 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    mohawk(group, head, hairStyle) {
+      const top = +(headTopY(head) - 15).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M43 30 L40 ${top + 7} L46 ${top + 4} L50 ${top} L54 ${top + 4} L60 ${top + 7} L57 30 Q50 28 43 30 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    spiky(group, head, hairStyle) {
+      const w40 = headHalfWidthAtY(head, 40);
+      const xL = +(50 - w40 - 0.5).toFixed(2);
+      const xR = +(50 + w40 + 0.5).toFixed(2);
+      const top = +(headTopY(head) - 12).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 41 L${xL + 2} ${top + 10} L33 ${top + 14} L41 ${top} L49 ${top + 12} L59 ${top - 1} L65 ${top + 14} L${xR - 2} ${top + 8} L${xR} 41 C${xR - 6} 31 62 28 50 28 C38 28 ${xL + 6} 31 ${xL} 41 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    shag(group, head, hairStyle) {
+      const w40 = headHalfWidthAtY(head, 40);
+      const xL = +(50 - w40 - 1).toFixed(2);
+      const xR = +(50 + w40 + 1).toFixed(2);
+      const top = +(headTopY(head) - 6).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 42 C${xL + 1} ${top + 6} 36 ${top} 50 ${top} C64 ${top} ${xR - 1} ${top + 6} ${xR} 42 L${xR - 8} 31 L58 34 L50 27 L42 34 L${xL + 8} 31 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    curly(group, head, hairStyle) {
+      const w39 = headHalfWidthAtY(head, 39);
+      const xL = +(50 - w39).toFixed(2);
+      const xR = +(50 + w39).toFixed(2);
+      const top = +(headTopY(head) - 5.5).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 39 C${xL + 1} 29 30 27 36 28 C41 24 47 24 51 28 C56 24 64 25 67 28.5 C73 27.5 ${xR - 1} 32 ${xR} 39 C${xR - 5} 26 63 ${top} 50 ${top} C37 ${top} ${xL + 5} 26 ${xL} 39 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    coily(group, head, hairStyle) {
+      fittedHairCrownBand(group, head, hairStyle, 5.2, 29.5);
+    },
+    afro(group, head, hairStyle) {
+      const w38 = headHalfWidthAtY(head, 38);
+      const xL = +(50 - w38 - 1).toFixed(2);
+      const xR = +(50 + w38 + 1).toFixed(2);
+      const top = +(headTopY(head) - 3).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 38 Q50 ${top + 6} ${xR} 38 Q${xR - 6} ${top} 50 ${top} Q${xL + 6} ${top} ${xL} 38 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": Math.min(hairStyle.strokeWidth, 1.8),
+          "data-part": "hair-front",
+        })
+      );
+    },
+    puff(group, head, hairStyle) {
+      fittedHairCrownBand(group, head, hairStyle, 4.4, 28);
+    },
+    bob(group, head, hairStyle) {
+      const w41 = headHalfWidthAtY(head, 41);
+      const xL = +(50 - w41 - 0.5).toFixed(2);
+      const xR = +(50 + w41 + 0.5).toFixed(2);
+      const top = +(headTopY(head) - 6.5).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 41 C${xL + 1} ${top + 5} 35 ${top} 50 ${top} C65 ${top} ${xR - 1} ${top + 5} ${xR} 41 C${xR - 8} 30 59 28 50 28 C41 28 ${xL + 8} 30 ${xL} 41 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    hime(group, head, hairStyle) {
+      const w41 = headHalfWidthAtY(head, 41);
+      const xL = +(50 - w41 - 0.5).toFixed(2);
+      const xR = +(50 + w41 + 0.5).toFixed(2);
+      const top = +(headTopY(head) - 6).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `M${xL} 44 L${xL + 6} 44 L${xL + 6} 31 L${xR - 6} 31 L${xR - 6} 44 L${xR} 44 C${xR} ${top + 8} 66 ${top} 50 ${top} C34 ${top} ${xL} ${top + 8} ${xL} 44 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": hairStyle.strokeWidth,
+          "stroke-linejoin": "round",
+          "data-part": "hair-front",
+        })
+      );
+    },
+    long_straight(group, head, hairStyle) {
+      HAIR_FRONT_RENDERERS.curtains(group, head, hairStyle);
+    },
+    long_wavy(group, head, hairStyle) {
+      HAIR_FRONT_RENDERERS.parted(group, head, hairStyle);
+    },
+    bun(group, head, hairStyle) {
+      HAIR_FRONT_RENDERERS.bob(group, head, hairStyle);
+    },
+    twin_buns(group, head, hairStyle) {
+      HAIR_FRONT_RENDERERS.curtains(group, head, hairStyle);
+    },
+    high_ponytail(group, head, hairStyle) {
+      HAIR_FRONT_RENDERERS.bob(group, head, hairStyle);
+    },
+    side_ponytail(group, head, hairStyle) {
+      HAIR_FRONT_RENDERERS.parted(group, head, hairStyle);
+    },
+    pigtails(group, head, hairStyle) {
+      HAIR_FRONT_RENDERERS.curtains(group, head, hairStyle);
+    },
+    braids(group, head, hairStyle) {
+      fittedHairCrownBand(group, head, hairStyle, 4.6, 28.5);
+    },
+    twin_braids(group, head, hairStyle) {
+      HAIR_FRONT_RENDERERS.curtains(group, head, hairStyle);
+    },
+    locs(group, head, hairStyle) {
+      fittedHairCrownBand(group, head, hairStyle, 5.4, 29);
     },
   };
 
@@ -1747,6 +2319,54 @@
         })
       );
     },
+    chevron(group, _head, hairStyle) {
+      group.appendChild(
+        svgEl("path", {
+          d: "M38 63 L41.5 58.8 L58.5 58.8 L62 63 Q50 61.5 38 63 Z",
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": 1.6,
+          "stroke-linejoin": "round",
+          "data-part": "facial-hair",
+        })
+      );
+    },
+    pencil(group, _head, hairStyle) {
+      group.appendChild(
+        svgEl("path", {
+          d: "M38.5 62 Q44 59.2 50 61.2 Q56 59.2 61.5 62",
+          fill: "none",
+          stroke: hairStyle.fill,
+          "stroke-width": 2.4,
+          "stroke-linecap": "round",
+          "data-part": "facial-hair",
+        })
+      );
+    },
+    dali(group, _head, hairStyle) {
+      group.appendChild(
+        svgEl("path", {
+          d: "M50 61 Q41 61 36 58 Q32 55 31 50.5 M50 61 Q59 61 64 58 Q68 55 69 50.5",
+          fill: "none",
+          stroke: hairStyle.fill,
+          "stroke-width": 2.6,
+          "stroke-linecap": "round",
+          "data-part": "facial-hair",
+        })
+      );
+    },
+    soul_patch(group, _head, hairStyle) {
+      group.appendChild(
+        svgEl("path", {
+          d: "M46.5 75.5 L53.5 75.5 L50 80.5 Z",
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": 1.5,
+          "stroke-linejoin": "round",
+          "data-part": "facial-hair",
+        })
+      );
+    },
     goatee(group, head, hairStyle) {
       const chinY = headChinY(head) + 0.5;
       group.appendChild(
@@ -1755,6 +2375,53 @@
           fill: hairStyle.fill,
           stroke: hairStyle.stroke,
           "stroke-width": 1.7,
+          "stroke-linejoin": "round",
+          "data-part": "facial-hair",
+        })
+      );
+    },
+    anchor(group, head, hairStyle) {
+      FACIAL_HAIR_RENDERERS.goatee(group, head, hairStyle);
+    },
+    chinstrap(group, head, hairStyle) {
+      const outer = headLowerPerimeter(head, 50, 1.4, 28);
+      const cmds = outer.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ");
+      group.appendChild(
+        svgEl("path", {
+          d: cmds,
+          fill: "none",
+          stroke: hairStyle.fill,
+          "stroke-width": 4.4,
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          "data-part": "facial-hair",
+        })
+      );
+    },
+    mutton_chops(group, head, hairStyle) {
+      const outer = headLowerPerimeter(head, 50, 1.6, 28);
+      const rightSide = outer.slice(0, 7);
+      const leftSide = outer.slice(21);
+      const rCmds = rightSide.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ");
+      const lCmds = leftSide.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ");
+      const rxTop = +(50 + headHalfWidthAtY(head, 50) - 7).toFixed(2);
+      const lxTop = +(50 - headHalfWidthAtY(head, 50) + 7).toFixed(2);
+      group.appendChild(
+        svgEl("path", {
+          d: `${rCmds} Q${rxTop + 1} 68 ${rxTop} 50 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": 1.8,
+          "stroke-linejoin": "round",
+          "data-part": "facial-hair",
+        })
+      );
+      group.appendChild(
+        svgEl("path", {
+          d: `${lCmds} Q${lxTop - 1} 68 ${lxTop} 50 Z`,
+          fill: hairStyle.fill,
+          stroke: hairStyle.stroke,
+          "stroke-width": 1.8,
           "stroke-linejoin": "round",
           "data-part": "facial-hair",
         })
@@ -1967,16 +2634,16 @@
     }
 
     const drawBackHair = HAIR_BACK_RENDERERS[avatar.hair];
-    if (drawBackHair && !(isFullCoverHat && avatar.hair === "bun")) {
+    if (drawBackHair && !(isFullCoverHat && CROWN_BACK_HAIRS.has(avatar.hair))) {
       if (isFullCoverHat) {
         const backWrap = svgEl("g", {
           "clip-path": `url(#${hatClipId})`,
           "data-part": "hair-back-clipped",
         });
-        drawBackHair(backWrap, hairStyle);
+        drawBackHair(backWrap, hairStyle, avatar.head);
         clipped.appendChild(backWrap);
       } else {
-        drawBackHair(clipped, hairStyle);
+        drawBackHair(clipped, hairStyle, avatar.head);
       }
     }
     drawHeadAndEars(clipped, avatar.head, avatar.face_color, ink);
@@ -1996,12 +2663,16 @@
       }
     }
 
-    const drawLowerFacialHair =
-      avatar.facial_hair === "goatee" || avatar.facial_hair === "full_beard"
-        ? FACIAL_HAIR_RENDERERS[avatar.facial_hair]
-        : null;
-    if (drawLowerFacialHair) {
-      drawLowerFacialHair(clipped, avatar.head, hairStyle);
+    const lowerFacialSet = new Set([
+      "goatee",
+      "full_beard",
+      "soul_patch",
+      "chinstrap",
+      "mutton_chops",
+      "anchor",
+    ]);
+    if (lowerFacialSet.has(avatar.facial_hair)) {
+      FACIAL_HAIR_RENDERERS[avatar.facial_hair](clipped, avatar.head, hairStyle);
     }
 
     (NOSE_RENDERERS[avatar.nose] || NOSE_RENDERERS[DEFAULTS.nose])(
@@ -2025,12 +2696,17 @@
 
     (MOUTH_RENDERERS[avatar.mouth] || MOUTH_RENDERERS[DEFAULTS.mouth])(clipped, ink);
 
-    const drawMustache =
-      avatar.facial_hair === "handlebar" || avatar.facial_hair === "walrus"
-        ? FACIAL_HAIR_RENDERERS[avatar.facial_hair]
-        : null;
-    if (drawMustache) {
-      drawMustache(clipped, avatar.head, hairStyle);
+    const upperFacialSet = new Set([
+      "handlebar",
+      "walrus",
+      "chevron",
+      "pencil",
+      "dali",
+    ]);
+    if (upperFacialSet.has(avatar.facial_hair)) {
+      FACIAL_HAIR_RENDERERS[avatar.facial_hair](clipped, avatar.head, hairStyle);
+    } else if (avatar.facial_hair === "anchor") {
+      FACIAL_HAIR_RENDERERS.chevron(clipped, avatar.head, hairStyle);
     }
 
     if (!isFullCoverHat) {

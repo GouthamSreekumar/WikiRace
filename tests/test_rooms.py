@@ -836,7 +836,7 @@ async def test_avatar_validation_state_lock_and_rate_limit() -> None:
     for det_id in ("freckles", "tears", "sweat", "bandage"):
         await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"face_details": det_id}))
     with pytest.raises(ValidationError):
-        AvatarConfig(facial_hair="mutton_chops")
+        AvatarConfig(facial_hair="invalid_beard_99")
     with pytest.raises(ValidationError):
         AvatarConfig(face_details="scar")
 
@@ -882,6 +882,16 @@ async def test_avatar_validation_state_lock_and_rate_limit() -> None:
         await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"mouth": m}))
     with pytest.raises(ValidationError):
         AvatarConfig(nose="pinocchio")
+
+    # Batch 4: 30 hairstyles and 12 facial hair styles
+    clock.advance(10.1)
+    for hair_id in ("afro", "coily", "braids", "locs", "mohawk", "curtains", "single_curl", "high_ponytail", "twin_buns", "bald_shine"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"hair": hair_id}))
+    clock.advance(10.1)
+    for fh_id in ("chevron", "pencil", "dali", "soul_patch", "anchor", "chinstrap", "mutton_chops"):
+        await rm.set_avatar(room.code, "bob", step_b_av.model_copy(update={"facial_hair": fh_id}))
+    with pytest.raises(ValidationError):
+        AvatarConfig(hair="mullet_999")
 
 
 

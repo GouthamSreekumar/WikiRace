@@ -95,7 +95,7 @@
 
     const headwearGrid = document.getElementById("avatar-headwear-grid");
     headwearGrid.innerHTML = "";
-    for (const head of av.HEAD_OPTIONS) {
+    for (const head of av.HEAD_OPTIONS.slice(0, 3)) {
       for (const hair of av.HAIR_OPTIONS) {
         for (const headwear of ["cap", "headband"]) {
           headwearGrid.appendChild(

@@ -562,6 +562,17 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                       }
                     }
                   }
+                  let allFacialHairHeadCombosValid = true;
+                  for (const fh of av.FACIAL_HAIR_OPTIONS) {
+                    for (const head of av.HEAD_OPTIONS.map((o) => o.id)) {
+                      const hCombo = av.renderAvatarSvg({ ...av.defaultAvatar(), head, facial_hair: fh.id }, 32);
+                      if (fh.id !== 'none' && !hCombo.querySelector('[data-part="facial-hair"]')) {
+                        allFacialHairHeadCombosValid = false;
+                      }
+                    }
+                  }
+                  const longCapSvg = av.renderAvatarSvg({ ...av.defaultAvatar(), hair: 'long_straight', accessory: 'cap' }, 128);
+                  const longCapClippedBack = Boolean(longCapSvg.querySelector('[data-part="hair-back-clipped"]'));
 
                   const fallbackBad = av.normalizeAvatar({ head: 'bad_id', hair: 'x', unknown_key: 123 });
                   const fallbackPartial = av.normalizeAvatar({ head: 'oval' });
@@ -612,6 +623,8 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                     filteredBgCount,
                     allBeardsFitHead,
                     allFacialHairMouthCombosValid,
+                    allFacialHairHeadCombosValid,
+                    longCapClippedBack,
                     cardsLen: cards.length,
                     cardsAfter,
                     renderedSvgCount: renderedSvgs.length,
@@ -660,10 +673,10 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
                 "eyebrows": 14,
                 "nose": 7,
                 "mouth": 24,
-                "hair": 7,
+                "hair": 30,
                 "hair_color": 20,
                 "eye_color": 10,
-                "facial_hair": 5,
+                "facial_hair": 12,
                 "face_details": 5,
                 "accessory": 7,
                 "face_color": 20,
@@ -683,6 +696,7 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["coloredHairFill"] == "#dc2626"
             assert res["hasEyeBlue"] is True
             assert res["capHasClippedBack"] is True
+            assert res["longCapClippedBack"] is True
             assert res["capHidesFrontHair"] is True
             assert res["twoToneHairFill"].startswith("url(#wr-av-hgrad-")
             assert res["gradBgFill"].startswith("url(#wr-av-bggrad-")
@@ -692,19 +706,20 @@ async def test_avatar_svg_renderer_and_test_page_in_real_browser() -> None:
             assert res["hatRuleMode"] == "full_cover"
             assert res["allBeardsFitHead"] is True
             assert res["allFacialHairMouthCombosValid"] is True
-            assert res["hairHeadsCount"] == 70
+            assert res["allFacialHairHeadCombosValid"] is True
+            assert res["hairHeadsCount"] == 300
             assert res["accHeadsCount"] == 70
-            assert res["headwearCount"] == 140
+            assert res["headwearCount"] == 180
             assert res["exprCount"] == 65
             assert res["colorsCount"] == 25
-            assert res["facialHairGridCount"] == 146
+            assert res["facialHairGridCount"] == 384
             assert res["detailsGridCount"] == 10
-            assert res["matrixInitCount"] == 1640
+            assert res["matrixInitCount"] == 1940
             assert res["filteredEyeCount"] == 10
             assert res["filteredBgCount"] == 25
-            assert res["cardsLen"] == 2181
-            assert res["cardsAfter"] == 2181
-            assert res["renderedSvgCount"] == 4362
+            assert res["cardsLen"] == 2989
+            assert res["cardsAfter"] == 2989
+            assert res["renderedSvgCount"] == 5978
             assert "10 heads, 20 eyes" in res["summaryText"]
             assert res["scriptOrderValid"] is True
             assert res["widths32All32"] is True
