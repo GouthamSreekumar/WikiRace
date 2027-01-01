@@ -1,6 +1,42 @@
 (() => {
   "use strict";
 
+  const THEME_STORAGE_KEY = "wikirace_theme";
+  function applyTestPageTheme(theme, persist = false) {
+    const normalized = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = normalized;
+    const isDark = normalized === "dark";
+    document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(isDark));
+      btn.setAttribute(
+        "aria-label",
+        isDark ? "Switch to white theme" : "Switch to dark theme"
+      );
+      btn.textContent = isDark ? "White theme" : "Dark theme";
+    });
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, normalized);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }
+  let initialTheme = "light";
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "dark" || saved === "light") initialTheme = saved;
+  } catch {
+    // Ignore storage read errors
+  }
+  applyTestPageTheme(initialTheme, false);
+  document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      applyTestPageTheme(next, true);
+    });
+  });
+
   const av = window.WikiRaceAvatar;
   if (!av) return;
 

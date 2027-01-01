@@ -16,44 +16,66 @@
 
   <!-- LANDING VIEW -->
   <main id="view-landing" class="view active">
-    <div class="landing-card card">
-      <div class="brand">
-        <span class="brand-badge">W</span>
-        <div>
-          <h1>WikiRace</h1>
-          <p class="subtitle">Real-time multiplayer Wikipedia speedrun with friends</p>
+    <div class="landing-shell">
+      <section class="landing-hero" aria-label="About WikiRace">
+        <div class="landing-brand">
+          <div class="landing-brand-main">
+            <span class="brand-badge" aria-hidden="true">W</span>
+            <h1 class="landing-hero-title">WikiRace</h1>
+          </div>
+          <button id="btn-theme-toggle" class="btn btn-ghost btn-sm theme-toggle-btn landing-theme-btn" type="button" data-theme-toggle aria-pressed="false">Dark theme</button>
         </div>
-      </div>
+        <p class="landing-hero-desc">Race friends across Wikipedia links to reach the target article first.</p>
+        <div class="landing-example" aria-label="Example route: Banana to link to link to Moon">
+          <span class="landing-example-node">Banana</span>
+          <span class="landing-example-arrow" aria-hidden="true">&rarr;</span>
+          <span class="landing-example-step">link</span>
+          <span class="landing-example-arrow" aria-hidden="true">&rarr;</span>
+          <span class="landing-example-step">link</span>
+          <span class="landing-example-arrow" aria-hidden="true">&rarr;</span>
+          <span class="landing-example-node">Moon</span>
+        </div>
+        <p class="landing-meta">Up to 8 players · No account needed</p>
+      </section>
 
-      <div id="server-wake-banner" class="wake-banner hidden">
-        Waking up the server…
-      </div>
+      <section class="landing-card card" aria-label="Start or join a game">
+        <div id="server-wake-banner" class="wake-banner hidden">
+          Waking up the server…
+        </div>
 
-      <div class="form-group">
-        <label for="input-username">Your Username</label>
-        <div class="username-avatar-row">
-          <button id="landing-avatar-preview-btn" class="avatar-preview-btn" type="button" aria-label="Customize avatar" title="Customize avatar"></button>
+        <div class="landing-avatar-panel">
+          <button id="landing-avatar-preview-btn" class="avatar-preview-btn landing-avatar-preview-btn" type="button"
+            aria-label="Customize avatar" title="Customize avatar"></button>
+          <div class="landing-avatar-actions">
+            <button id="btn-landing-shuffle" class="btn btn-secondary btn-sm avatar-action-btn" type="button"
+              title="Randomize avatar" aria-label="Randomize avatar">Shuffle</button>
+            <button id="btn-landing-avatar-edit" class="btn btn-secondary btn-sm avatar-action-btn"
+              type="button">Customize</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="input-username">Your Username</label>
           <input id="input-username" type="text" maxlength="24" autocomplete="nickname" placeholder="e.g. AdaLovelace" />
-          <button id="btn-landing-shuffle" class="btn btn-secondary btn-small avatar-action-btn" type="button" title="Randomize avatar" aria-label="Randomize avatar">Shuffle</button>
-          <button id="btn-landing-avatar-edit" class="btn btn-secondary btn-small avatar-action-btn" type="button">Edit</button>
         </div>
-      </div>
 
-      <div class="landing-actions">
-        <button id="btn-create-room" class="btn btn-primary" type="button">
-          Create New Room
-        </button>
-
-        <div class="divider"><span>or join an existing room</span></div>
-
-        <form id="form-join-room" class="join-row">
-          <input id="input-room-code" type="text" maxlength="6" autocomplete="off" spellcheck="false"
-            placeholder="6-CHAR CODE" />
-          <button id="btn-join-room" class="btn btn-secondary" type="submit">
-            Join Room
+        <div class="landing-actions">
+          <button id="btn-create-room" class="btn btn-primary btn-lg" type="button">
+            Create new room
           </button>
-        </form>
-      </div>
+
+          <div class="divider"><span>or join with a code</span></div>
+
+          <form id="form-join-room" class="join-row">
+            <label for="input-room-code" class="sr-only">Room code</label>
+            <input id="input-room-code" type="text" maxlength="6" autocomplete="off" spellcheck="false"
+              placeholder="Room code" />
+            <button id="btn-join-room" class="btn btn-secondary" type="submit">
+              Join
+            </button>
+          </form>
+        </div>
+      </section>
     </div>
   </main>
 
@@ -61,120 +83,144 @@
   <main id="view-lobby" class="view">
     <header class="topbar">
       <div class="topbar-left">
-        <span class="brand-mini">W</span>
+        <span class="brand-mini" aria-hidden="true">W</span>
         <span class="topbar-title">WikiRace Lobby</span>
         <span id="lobby-connection-pill" class="conn-pill conn-ok">Connected</span>
       </div>
       <div class="topbar-right">
         <div class="room-code-box">
           <span class="label-muted">Room</span>
-          <strong id="lobby-room-code">------</strong>
-          <button id="btn-copy-invite" class="btn btn-ghost btn-sm" type="button">
-            Copy Link
+          <strong id="lobby-room-code" class="lobby-room-code-value">------</strong>
+          <button id="btn-copy-invite" class="btn btn-secondary btn-sm" type="button">
+            Copy invite link
           </button>
         </div>
+        <button class="btn btn-ghost btn-sm theme-toggle-btn" type="button" data-theme-toggle aria-pressed="false">
+          Dark theme
+        </button>
         <button id="btn-leave-room" class="btn btn-ghost btn-sm" type="button">
-          Leave Room
+          Leave
         </button>
       </div>
     </header>
 
     <div class="lobby-grid">
       <!-- Players card -->
-      <section class="card">
+      <section class="card lobby-players-card" aria-label="Players in room">
         <div class="card-header">
           <h2>Players (<span id="lobby-player-count">0</span>/8)</h2>
-          <div id="lobby-avatar-controls" class="lobby-avatar-actions">
-            <span id="lobby-self-avatar-preview" class="lobby-self-avatar" aria-hidden="true"></span>
-            <button id="btn-lobby-shuffle" class="btn btn-secondary btn-small" type="button" title="Randomize your avatar">Shuffle</button>
-            <button id="btn-lobby-avatar-edit" class="btn btn-secondary btn-small" type="button">Edit Avatar</button>
-          </div>
         </div>
         <ul id="lobby-players-list" class="player-list"></ul>
       </section>
 
       <!-- Config card -->
-      <section class="card">
+      <section class="card lobby-setup-card" aria-label="Race setup">
         <div class="card-header">
           <h2>Race Setup</h2>
           <span id="lobby-role-badge" class="badge"></span>
         </div>
 
-        <!-- Read-only view for non-hosts -->
-        <div id="lobby-readonly-config" class="readonly-config hidden">
-          <div class="summary-slot">
-            <span class="label-muted">Start Article</span>
-            <strong id="ro-start-title">Waiting for host…</strong>
-          </div>
-          <div class="summary-slot">
-            <span class="label-muted">Target Article</span>
-            <strong id="ro-end-title">Waiting for host…</strong>
-          </div>
-          <div class="summary-slot">
-            <span class="label-muted">Tab Rule</span>
-            <strong id="ro-tab-rule">Allowed</strong>
-          </div>
-          <p class="hint-text">Only the host can configure articles and start the race.</p>
-        </div>
-
-        <!-- Host config panel -->
-        <div id="lobby-host-config" class="host-config hidden">
-          <!-- Start article -->
-          <div class="config-slot" data-slot="start">
+        <div class="lobby-articles-grid">
+          <!-- Start article card -->
+          <div class="config-slot article-card" data-slot="start">
             <div class="slot-header">
               <h3>Start Article</h3>
-              <div class="segmented" role="group" aria-label="Start article mode">
-                <button type="button" class="seg-btn active" data-slot="start" data-mode="manual">Pick manually</button>
-                <button type="button" class="seg-btn" data-slot="start" data-mode="random">Random</button>
+              <span id="badge-start-mode" class="mode-pill hidden">Random</span>
+            </div>
+
+            <div id="selected-start-title" class="article-card-title hidden">Not selected</div>
+            <div id="ro-start-title" class="article-card-title hidden">Waiting for host…</div>
+            <div id="slot-status-start" class="slot-status hidden" role="status"></div>
+
+            <div id="host-controls-start" class="host-slot-controls hidden">
+              <div class="manual-picker" id="manual-picker-start">
+                <div class="search-wrap">
+                  <label for="search-start" class="sr-only">Search start Wikipedia article</label>
+                  <input id="search-start" type="search" placeholder="Search Wikipedia article…" autocomplete="off" />
+                  <ul id="suggestions-start" class="suggestions hidden" role="listbox" aria-label="Start article suggestions"></ul>
+                </div>
+                <div class="slot-actions-row">
+                  <button type="button" class="btn btn-secondary btn-sm seg-btn" data-slot="start" data-mode="random">
+                    Switch to Random
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div class="manual-picker" id="manual-picker-start">
-              <div class="search-wrap">
-                <input id="search-start" type="search" placeholder="Search Wikipedia article…" autocomplete="off" />
-                <ul id="suggestions-start" class="suggestions hidden"></ul>
+              <div class="random-picker hidden" id="random-picker-start">
+                <div class="slot-actions-row">
+                  <button id="btn-reroll-start" class="btn btn-secondary btn-sm" type="button">
+                    Re-roll
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm seg-btn" data-slot="start" data-mode="manual">
+                    Pick manually
+                  </button>
+                </div>
               </div>
-            </div>
-
-            <div class="random-picker hidden" id="random-picker-start">
-              <button id="btn-reroll-start" class="btn btn-secondary btn-sm" type="button">
-                Re-roll Random Start
-              </button>
-            </div>
-
-            <div class="selected-pill">
-              Selected: <strong id="selected-start-title">None</strong>
             </div>
           </div>
 
-          <!-- End article -->
-          <div class="config-slot" data-slot="end">
+          <!-- Target article card -->
+          <div class="config-slot article-card" data-slot="end">
             <div class="slot-header">
               <h3>Target Article</h3>
-              <div class="segmented" role="group" aria-label="Target article mode">
-                <button type="button" class="seg-btn active" data-slot="end" data-mode="manual">Pick manually</button>
-                <button type="button" class="seg-btn" data-slot="end" data-mode="random">Random</button>
+              <span id="badge-end-mode" class="mode-pill hidden">Random</span>
+            </div>
+
+            <div id="selected-end-title" class="article-card-title hidden">Not selected</div>
+            <div id="ro-end-title" class="article-card-title hidden">Waiting for host…</div>
+            <div id="slot-status-end" class="slot-status hidden" role="status"></div>
+
+            <div id="lobby-target-summary" class="target-summary-card hidden">
+              <img id="lobby-target-thumb" class="target-summary-thumb hidden" alt="" referrerpolicy="no-referrer" />
+              <div class="target-summary-body">
+                <strong id="lobby-target-name" class="sr-only"></strong>
+                <div id="lobby-target-desc" class="target-summary-desc hidden"></div>
+                <p id="lobby-target-extract" class="target-summary-extract hidden"></p>
+                <button id="btn-lobby-target-expand" class="btn-expand-summary hidden" type="button" aria-expanded="false">
+                  Read full summary
+                </button>
               </div>
             </div>
 
-            <div class="manual-picker" id="manual-picker-end">
-              <div class="search-wrap">
-                <input id="search-end" type="search" placeholder="Search Wikipedia target…" autocomplete="off" />
-                <ul id="suggestions-end" class="suggestions hidden"></ul>
+            <div id="host-controls-end" class="host-slot-controls hidden">
+              <div class="manual-picker" id="manual-picker-end">
+                <div class="search-wrap">
+                  <label for="search-end" class="sr-only">Search target Wikipedia article</label>
+                  <input id="search-end" type="search" placeholder="Search Wikipedia target…" autocomplete="off" />
+                  <ul id="suggestions-end" class="suggestions hidden" role="listbox" aria-label="Target article suggestions"></ul>
+                </div>
+                <div class="slot-actions-row">
+                  <button type="button" class="btn btn-secondary btn-sm seg-btn" data-slot="end" data-mode="random">
+                    Switch to Random
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div class="random-picker hidden" id="random-picker-end">
-              <button id="btn-reroll-end" class="btn btn-secondary btn-sm" type="button">
-                Re-roll Random Target
-              </button>
-            </div>
-
-            <div class="selected-pill">
-              Selected: <strong id="selected-end-title">None</strong>
+              <div class="random-picker hidden" id="random-picker-end">
+                <div class="slot-actions-row">
+                  <button id="btn-reroll-end" class="btn btn-secondary btn-sm" type="button">
+                    Re-roll
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-sm seg-btn" data-slot="end" data-mode="manual">
+                    Pick manually
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
+        </div>
 
+        <!-- Read-only rule + waiting state for non-hosts -->
+        <div id="lobby-readonly-config" class="readonly-config hidden">
+          <div class="summary-slot rule-summary-row">
+            <span class="label-muted">Tab Switching</span>
+            <strong id="ro-tab-rule">Allowed</strong>
+          </div>
+          <p class="waiting-host-note" role="status">Waiting for the host to start</p>
+        </div>
+
+        <!-- Host rule + Start race CTA -->
+        <div id="lobby-host-config" class="host-config hidden">
           <div class="config-slot rule-slot">
             <label class="checkbox-row" for="toggle-tab-disqualify">
               <input id="toggle-tab-disqualify" type="checkbox" />
@@ -187,20 +233,9 @@
           </div>
 
           <button id="btn-start-game" class="btn btn-primary btn-lg" type="button" disabled>
-            Start Race
+            Start race
           </button>
-        </div>
-
-        <div id="lobby-target-summary" class="target-summary-card hidden">
-          <img id="lobby-target-thumb" class="target-summary-thumb hidden" alt="" referrerpolicy="no-referrer" />
-          <div class="target-summary-body">
-            <div class="target-summary-header">
-              <span class="label-muted">About Target</span>
-              <strong id="lobby-target-name"></strong>
-            </div>
-            <div id="lobby-target-desc" class="target-summary-desc hidden"></div>
-            <p id="lobby-target-extract" class="target-summary-extract hidden"></p>
-          </div>
+          <p id="start-game-hint" class="start-game-hint" aria-live="polite"></p>
         </div>
       </section>
     </div>
@@ -271,25 +306,21 @@
 
   <!-- Avatar Editor Modal -->
   <div id="avatar-editor-overlay" class="overlay overlay-top hidden" role="dialog" aria-modal="true" aria-labelledby="avatar-editor-title">
-    <div class="overlay-box avatar-editor-box">
-      <div class="avatar-editor-header">
-        <h2 id="avatar-editor-title">Customize Avatar</h2>
-        <button id="btn-close-avatar-editor" class="btn btn-secondary btn-small" type="button">Done</button>
+    <div class="avatar-editor-box">
+      <div class="ae-left">
+        <h2 id="avatar-editor-title" class="ae-title">Customize Avatar</h2>
+        <div id="avatar-editor-preview" class="avatar-editor-preview ae-preview" aria-live="polite"></div>
+        <button id="btn-editor-undo" class="btn btn-secondary btn-small ae-undo" type="button" disabled>Undo</button>
+        <button id="btn-editor-shuffle" class="btn btn-secondary btn-small ae-shuffle" type="button">Shuffle</button>
+        <button id="btn-editor-reset" class="btn btn-secondary btn-small ae-reset" type="button">Reset</button>
+        <button id="btn-editor-save" class="btn btn-primary ae-save" type="button">Save avatar</button>
       </div>
-      <div class="avatar-editor-top">
-        <div id="avatar-editor-preview" class="avatar-editor-preview" aria-live="polite"></div>
-        <div class="avatar-editor-meta">
-          <p class="hint avatar-editor-hint">Swipe or use arrow keys across categories, then pick parts.</p>
-          <div class="avatar-editor-actions">
-            <button id="btn-editor-shuffle" class="btn btn-secondary btn-small" type="button">Randomize</button>
-            <button id="btn-editor-undo" class="btn btn-secondary btn-small" type="button" disabled>Undo</button>
-            <button id="btn-editor-reset" class="btn btn-secondary btn-small" type="button">Reset</button>
-          </div>
-        </div>
+      <div class="ae-right">
+        <div id="avatar-editor-tabs" class="avatar-tabs ae-tabs" role="tablist" aria-label="Avatar feature categories"></div>
+        <button id="btn-close-avatar-editor" class="btn btn-secondary btn-small ae-close" type="button">Close</button>
+        <div id="avatar-editor-swatches" class="avatar-swatches ae-swatches" role="listbox" aria-label="Colour swatches"></div>
+        <div id="avatar-editor-options" class="avatar-options-grid ae-options" role="listbox" aria-label="Avatar feature options"></div>
       </div>
-      <div id="avatar-editor-tabs" class="avatar-tabs" role="tablist" aria-label="Avatar feature categories"></div>
-      <div id="avatar-editor-cat-meta" class="avatar-editor-cat-meta" aria-live="polite"></div>
-      <div id="avatar-editor-options" class="avatar-options-grid" role="listbox" aria-label="Avatar feature options"></div>
     </div>
   </div>
 
@@ -327,6 +358,9 @@
         <div id="race-tab-rule-item" class="meta-item hidden">
           <span id="race-tab-rule-pill" class="rule-pill">No Tab Switching</span>
         </div>
+        <button class="btn btn-ghost btn-sm theme-toggle-btn" type="button" data-theme-toggle aria-pressed="false">
+          Dark theme
+        </button>
         <button id="btn-leave-game" class="btn btn-ghost btn-sm race-leave-btn" type="button">
           Leave Room
         </button>
@@ -390,6 +424,9 @@
           Play Again
         </button>
         <span id="results-waiting-host" class="hint-text hidden">Waiting for host to play again…</span>
+        <button class="btn btn-ghost btn-sm theme-toggle-btn" type="button" data-theme-toggle aria-pressed="false">
+          Dark theme
+        </button>
         <button id="btn-leave-results" class="btn btn-ghost btn-sm" type="button">
           Leave Room
         </button>

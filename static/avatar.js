@@ -19,16 +19,119 @@
 
   let clipCounter = 0;
 
+  const DOODLE_BASE_HEX = {
+    grid: "#fefce8",
+    paper: "#f1f5f9",
+    stars: "#1e1b4b",
+    sparkles: "#fdf2f8",
+    speed: "#fef9c3",
+  };
+
+  function contrastRatio(lumA, lumB) {
+    const hi = Math.max(lumA, lumB);
+    const lo = Math.min(lumA, lumB);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  function optionHexStops(categoryKey, optionId, fallbackHex) {
+    const opt = OPTION_MAPS[categoryKey] ? OPTION_MAPS[categoryKey][optionId] : null;
+    if (opt && Array.isArray(opt.stops) && opt.stops.length >= 2) {
+      return opt.stops;
+    }
+    if (opt && Array.isArray(opt.gradient) && opt.gradient.length >= 2) {
+      return opt.gradient;
+    }
+    if (opt && opt.doodle && DOODLE_BASE_HEX[opt.doodle]) {
+      return [DOODLE_BASE_HEX[opt.doodle]];
+    }
+    if (categoryKey === "bg_color" && optionId === "transparent") {
+      return ["#ffffff"];
+    }
+    if (typeof optionId === "string" && /^#[0-9a-fA-F]{6}$/.test(optionId)) {
+      return [optionId];
+    }
+    return [fallbackHex];
+  }
+
+  function isHighContrastAvatar(rawAvatar) {
+    const av = normalizeAvatar(rawAvatar);
+    const faceLum = hexRelativeLuminance(av.face_color);
+    const bgLums = optionHexStops("bg_color", av.bg_color, DEFAULTS.bg_color).map(hexRelativeLuminance);
+    for (const bgLum of bgLums) {
+      const ratio = contrastRatio(faceLum, bgLum);
+      if (faceLum < 0.22 || bgLum < 0.22) {
+        if (ratio < 2.15) return false;
+      } else if (ratio < 1.15) {
+        return false;
+      }
+    }
+
+    const inkHex = resolveOutlineInk(av.face_color, av.outline_color);
+    const inkLum = hexRelativeLuminance(inkHex);
+    if (contrastRatio(inkLum, faceLum) < 3.0) {
+      return false;
+    }
+
+    const hairLums = optionHexStops("hair_color", av.hair_color, DEFAULTS.hair_color).map(
+      hexRelativeLuminance
+    );
+    if (av.hair !== "none" && av.hair !== "bald_shine") {
+      for (const hLum of hairLums) {
+        if (contrastRatio(hLum, faceLum) < 1.35) return false;
+        for (const bgLum of bgLums) {
+          if ((hLum < 0.18 || bgLum < 0.18) && contrastRatio(hLum, bgLum) < 1.55) {
+            return false;
+          }
+          if (hLum > 0.82 && bgLum > 0.82 && contrastRatio(hLum, bgLum) < 1.18) {
+            return false;
+          }
+        }
+      }
+    }
+    if (av.facial_hair !== "none") {
+      for (const hLum of hairLums) {
+        if (contrastRatio(hLum, faceLum) < 1.45) return false;
+      }
+    }
+    return true;
+  }
+
   function pickRandom(items) {
     return items[Math.floor(Math.random() * items.length)].id;
   }
 
   function randomAvatar() {
-    const out = {};
-    for (const cat of CATEGORIES) {
-      out[cat.key] = pickRandom(cat.options);
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const out = {};
+      for (const cat of CATEGORIES) {
+        out[cat.key] = pickRandom(cat.options);
+      }
+      if (isHighContrastAvatar(out)) {
+        return out;
+      }
     }
-    return out;
+
+    const fallback = {};
+    for (const cat of CATEGORIES) {
+      fallback[cat.key] = pickRandom(cat.options);
+    }
+    fallback.outline_color = "auto";
+    const goodBgs = (CATALOG.bg_color || []).filter((opt) =>
+      isHighContrastAvatar({ ...fallback, bg_color: opt.id })
+    );
+    if (goodBgs.length) {
+      fallback.bg_color = pickRandom(goodBgs);
+    }
+    const goodHairColors = (CATALOG.hair_color || []).filter((opt) =>
+      isHighContrastAvatar({ ...fallback, hair_color: opt.id })
+    );
+    if (goodHairColors.length) {
+      fallback.hair_color = pickRandom(goodHairColors);
+    } else {
+      fallback.bg_color = DEFAULTS.bg_color;
+      fallback.hair_color = DEFAULTS.hair_color;
+    }
+    return fallback;
   }
 
   function defaultAvatar() {
@@ -157,8 +260,26 @@
     };
   }
 
-  function renderBackdropLayer(clippedGroup, bgId, defsEl, gradId) {
-    if (bgId === "transparent") return;
+  function renderBackdropLayer(clippedGroup, bgId, defsEl, gradId, opts = null) {
+    if (bgId === "transparent") {
+      if (opts && opts.checkerTransparent) {
+        for (let r = 0; r < 10; r += 1) {
+          for (let col = 0; col < 10; col += 1) {
+            clippedGroup.appendChild(
+              svgEl("rect", {
+                x: col * 10,
+                y: r * 10,
+                width: 10,
+                height: 10,
+                fill: (r + col) % 2 === 0 ? "#ffffff" : "#cbd5e1",
+                "data-part": "backdrop-checker",
+              })
+            );
+          }
+        }
+      }
+      return;
+    }
     const opt = OPTION_MAPS.bg_color ? OPTION_MAPS.bg_color[bgId] : null;
     if (opt && opt.doodle) {
       if (opt.doodle === "grid") {
@@ -3730,7 +3851,7 @@
     }
   }
 
-  function renderAvatarSvg(rawAvatar, sizePx = 32) {
+  function renderAvatarSvg(rawAvatar, sizePx = 32, renderOpts = null) {
     const avatar = normalizeAvatar(rawAvatar);
     const ink = resolveOutlineInk(avatar.face_color, avatar.outline_color);
     const headwearRule = HEADWEAR_RULES[avatar.headwear] || HEADWEAR_RULES.none;
@@ -3777,7 +3898,7 @@
     svg.appendChild(defs);
 
     const clipped = svgEl("g", { "clip-path": `url(#${clipId})` });
-    renderBackdropLayer(clipped, avatar.bg_color, defs, bgGradId);
+    renderBackdropLayer(clipped, avatar.bg_color, defs, bgGradId, renderOpts);
 
     const drawBackHair = HAIR_BACK_RENDERERS[avatar.hair];
     if (!isHijab && drawBackHair && !(isFullCoverHat && CROWN_BACK_HAIRS.has(avatar.hair))) {
@@ -3901,6 +4022,7 @@
     BG_COLOR_OPTIONS: CATALOG.bg_color,
     LAYER_RULES,
     randomAvatar,
+    isHighContrastAvatar,
     defaultAvatar,
     normalizeAvatar,
     hexRelativeLuminance,

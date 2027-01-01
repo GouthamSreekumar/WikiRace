@@ -376,7 +376,7 @@ def create_app(
         """Serve the single-page frontend with content-hashed asset links."""
         return HTMLResponse(
             content=index_html,
-            headers={"Cache-Control": "no-cache"},
+            headers={"Cache-Control": "no-store, max-age=0"},
         )
 
     @app.get("/health")

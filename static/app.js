@@ -3,6 +3,7 @@
 
   const USERNAME_STORAGE_KEY = "wikirace_username";
   const AVATAR_STORAGE_KEY = "wikirace_avatar";
+  const THEME_STORAGE_KEY = "wikirace_theme";
   const FATAL_ERROR_CODES = new Set([
     "room_not_found",
     "room_full",
@@ -44,7 +45,8 @@
     host: "",
     roomState: "LANDING", // LOBBY | COUNTDOWN | RUNNING | FINISHED
     myAvatar: null,
-    avatarHistory: [],
+    draftAvatar: null,
+    draftHistory: [],
     activeAvatarCategory: "head",
     avatarReturnFocusEl: null,
     startConfig: null,
@@ -67,6 +69,10 @@
     raceTimerInterval: null,
     ws: null,
     slotModes: { start: "manual", end: "manual" },
+    slotPending: { start: false, end: false },
+    slotPendingText: { start: "", end: "" },
+    slotError: { start: "", end: "" },
+    lastEndTitle: "",
   };
 
   // DOM helpers
@@ -216,10 +222,12 @@
     return state.roomState === "LANDING" || state.roomState === "LOBBY";
   }
 
-  function renderAvatarInto(containerEl, avatar, sizePx) {
+  function renderAvatarInto(containerEl, avatar, sizePx, renderOpts = null) {
     if (!containerEl || !window.WikiRaceAvatar) return;
     containerEl.innerHTML = "";
-    containerEl.appendChild(window.WikiRaceAvatar.renderAvatarSvg(avatar, sizePx));
+    containerEl.appendChild(
+      window.WikiRaceAvatar.renderAvatarSvg(avatar, sizePx, renderOpts)
+    );
   }
 
   let swatchCounter = 0;
@@ -365,13 +373,38 @@
     return svg;
   }
 
+  const SWATCH_CATEGORY_MAP = {
+    head: "face_color",
+    face_color: "face_color",
+    eyes: "eye_color",
+    eye_color: "eye_color",
+    eyebrows: "face_color",
+    nose: "face_color",
+    mouth: "face_color",
+    hair: "hair_color",
+    hair_color: "hair_color",
+    facial_hair: "hair_color",
+    face_details: "face_color",
+    eyewear: "bg_color",
+    headwear: "bg_color",
+    earrings: "bg_color",
+    line_style: "outline_color",
+    outline_color: "outline_color",
+    bg_color: "bg_color",
+  };
+
+  function getActiveDraftAvatar() {
+    return state.draftAvatar || state.myAvatar;
+  }
+
   function renderAvatarPreviews() {
     if (!state.myAvatar) return;
-    renderAvatarInto($("landing-avatar-preview-btn"), state.myAvatar, 44);
-    renderAvatarInto($("lobby-self-avatar-preview"), state.myAvatar, 32);
+    renderAvatarInto($("landing-avatar-preview-btn"), state.myAvatar, 132);
     const editorOverlay = $("avatar-editor-overlay");
     if (editorOverlay && !editorOverlay.classList.contains("hidden")) {
-      renderAvatarInto($("avatar-editor-preview"), state.myAvatar, 96);
+      renderAvatarInto($("avatar-editor-preview"), getActiveDraftAvatar(), 180, {
+        checkerTransparent: true,
+      });
     }
   }
 
@@ -384,22 +417,25 @@
   }
 
   function updateAvatarActionButtons() {
+    const draft = getActiveDraftAvatar();
     const undoBtn = $("btn-editor-undo");
     if (undoBtn) {
-      undoBtn.disabled = state.avatarHistory.length === 0 || !canEditAvatar();
+      undoBtn.disabled = state.draftHistory.length === 0 || !canEditAvatar();
     }
     const resetBtn = $("btn-editor-reset");
-    if (resetBtn && window.WikiRaceAvatar && state.myAvatar) {
+    if (resetBtn && window.WikiRaceAvatar && draft) {
       resetBtn.disabled =
-        !canEditAvatar() || avatarsEqual(state.myAvatar, window.WikiRaceAvatar.defaultAvatar());
+        !canEditAvatar() || avatarsEqual(draft, window.WikiRaceAvatar.defaultAvatar());
+    }
+    const saveBtn = $("btn-editor-save");
+    if (saveBtn) {
+      saveBtn.disabled = !canEditAvatar();
     }
   }
 
   function updateAvatarControlsState() {
     const locked = state.roomState !== "LOBBY";
-    const shuffleBtn = $("btn-lobby-shuffle");
     const editBtn = $("btn-lobby-avatar-edit");
-    if (shuffleBtn) shuffleBtn.disabled = locked;
     if (editBtn) editBtn.disabled = locked;
     if (!canEditAvatar()) {
       closeAvatarEditor();
@@ -408,32 +444,51 @@
     updateAvatarActionButtons();
   }
 
-  function syncEditorOptionSelection() {
+  function syncEditorSelections() {
+    const draft = getActiveDraftAvatar();
+    if (!draft) return;
     const optionsEl = $("avatar-editor-options");
-    if (!optionsEl || !state.myAvatar) return;
-    const catKey = state.activeAvatarCategory;
-    const activeId = state.myAvatar[catKey];
-    const buttons = optionsEl.querySelectorAll(".avatar-option-btn");
-    for (const btn of buttons) {
-      const isSelected = btn.dataset.optionId === activeId;
-      btn.setAttribute("aria-selected", String(isSelected));
+    if (optionsEl) {
+      const catKey = state.activeAvatarCategory;
+      const activeId = draft[catKey];
+      for (const btn of optionsEl.querySelectorAll(".avatar-option-btn")) {
+        btn.setAttribute("aria-selected", String(btn.dataset.optionId === activeId));
+      }
+    }
+    const swatchesEl = $("avatar-editor-swatches");
+    if (swatchesEl) {
+      const swatchKey = SWATCH_CATEGORY_MAP[state.activeAvatarCategory] || "face_color";
+      const activeSwatchId = draft[swatchKey];
+      for (const btn of swatchesEl.querySelectorAll(".avatar-swatch-btn")) {
+        btn.setAttribute("aria-selected", String(btn.dataset.optionId === activeSwatchId));
+      }
     }
   }
 
-  function commitAvatarUpdate(nextAvatar, shouldSendWs = true, skipHistory = false) {
+  function updateDraftAvatar(nextAvatar, skipHistory = false) {
     const Avatar = window.WikiRaceAvatar;
     if (!Avatar || !canEditAvatar()) return;
     const normalized = Avatar.normalizeAvatar(nextAvatar);
-    if (!skipHistory && state.myAvatar && !avatarsEqual(state.myAvatar, normalized)) {
-      state.avatarHistory.push({ ...state.myAvatar });
-      if (state.avatarHistory.length > 50) {
-        state.avatarHistory.shift();
+    const current = getActiveDraftAvatar();
+    if (!skipHistory && current && !avatarsEqual(current, normalized)) {
+      state.draftHistory.push({ ...current });
+      if (state.draftHistory.length > 50) {
+        state.draftHistory.shift();
       }
     }
+    state.draftAvatar = normalized;
+    renderAvatarPreviews();
+    syncEditorSelections();
+    updateAvatarActionButtons();
+  }
+
+  function commitAvatarUpdate(nextAvatar, shouldSendWs = true) {
+    const Avatar = window.WikiRaceAvatar;
+    if (!Avatar || !canEditAvatar()) return;
+    const normalized = Avatar.normalizeAvatar(nextAvatar);
     state.myAvatar = normalized;
     saveAvatarToStorage(normalized);
     renderAvatarPreviews();
-    syncEditorOptionSelection();
     updateAvatarActionButtons();
     if (
       shouldSendWs &&
@@ -445,15 +500,26 @@
     }
   }
 
-  function undoAvatarEdit() {
-    if (!canEditAvatar() || !state.avatarHistory.length) return;
-    const prev = state.avatarHistory.pop();
-    commitAvatarUpdate(prev, true, true);
+  function undoDraftAvatarEdit() {
+    if (!canEditAvatar() || !state.draftHistory.length) return;
+    const prev = state.draftHistory.pop();
+    updateDraftAvatar(prev, true);
+    renderAvatarEditorOptions();
   }
 
-  function resetAvatarEdit() {
+  function resetDraftAvatarEdit() {
     if (!canEditAvatar() || !window.WikiRaceAvatar) return;
-    commitAvatarUpdate(window.WikiRaceAvatar.defaultAvatar());
+    updateDraftAvatar(window.WikiRaceAvatar.defaultAvatar());
+    renderAvatarEditorOptions();
+  }
+
+  function saveDraftAvatar() {
+    if (!canEditAvatar()) return;
+    const toSave = state.draftAvatar || state.myAvatar;
+    if (toSave) {
+      commitAvatarUpdate(toSave, true);
+    }
+    closeAvatarEditor();
   }
 
   function renderAvatarEditorTabs() {
@@ -512,23 +578,78 @@
     });
   }
 
-  function renderAvatarEditorOptions() {
+  function renderAvatarEditorSwatches() {
+    const Avatar = window.WikiRaceAvatar;
+    const swatchesEl = $("avatar-editor-swatches");
+    const draft = getActiveDraftAvatar();
+    if (!Avatar || !swatchesEl || !draft) return;
+    swatchesEl.innerHTML = "";
+
+    const swatchKey = SWATCH_CATEGORY_MAP[state.activeAvatarCategory] || "face_color";
+    const swatchCat =
+      Avatar.CATEGORIES.find((c) => c.key === swatchKey) || Avatar.CATEGORIES[0];
+    swatchesEl.setAttribute("aria-label", `${swatchCat.label} swatches`);
+
+    const opts = swatchCat.options;
+    opts.forEach((opt, idx) => {
+      const isSelected = draft[swatchCat.key] === opt.id;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "avatar-swatch-btn";
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", String(isSelected));
+      btn.setAttribute("aria-label", opt.label);
+      btn.title = opt.label;
+      btn.dataset.optionId = opt.id;
+
+      const wrap = document.createElement("span");
+      wrap.className = "avatar-option-swatch-wrap";
+      wrap.appendChild(buildColorSwatchSvg(opt));
+      btn.appendChild(wrap);
+
+      btn.addEventListener("click", () => {
+        updateDraftAvatar(Object.assign({}, getActiveDraftAvatar(), { [swatchCat.key]: opt.id }));
+        renderAvatarEditorOptions({ preserveScroll: true });
+      });
+
+      btn.addEventListener("keydown", (e) => {
+        let nextIdx = -1;
+        if (e.key === "ArrowRight") {
+          nextIdx = (idx + 1) % opts.length;
+        } else if (e.key === "ArrowLeft") {
+          nextIdx = (idx - 1 + opts.length) % opts.length;
+        }
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          const nextBtn = swatchesEl.querySelectorAll(".avatar-swatch-btn")[nextIdx];
+          if (nextBtn) {
+            nextBtn.focus();
+            if (typeof nextBtn.scrollIntoView === "function") {
+              nextBtn.scrollIntoView({ inline: "nearest", block: "nearest" });
+            }
+          }
+        }
+      });
+
+      swatchesEl.appendChild(btn);
+    });
+  }
+
+  function renderAvatarEditorOptions(renderOpts = null) {
     const Avatar = window.WikiRaceAvatar;
     const optionsEl = $("avatar-editor-options");
-    if (!Avatar || !optionsEl || !state.myAvatar) return;
+    const draft = getActiveDraftAvatar();
+    if (!Avatar || !optionsEl || !draft) return;
+    const prevScroll = optionsEl.scrollTop;
     optionsEl.innerHTML = "";
     const category =
       Avatar.CATEGORIES.find((c) => c.key === state.activeAvatarCategory) ||
       Avatar.CATEGORIES[0];
 
     const opts = category.options;
-    const metaEl = $("avatar-editor-cat-meta");
-    if (metaEl) {
-      metaEl.textContent = `${category.label} (${opts.length} options)`;
-    }
-    optionsEl.scrollTop = 0;
+    const isBackdropCategory = category.key === "bg_color";
     opts.forEach((opt, idx) => {
-      const isSelected = state.myAvatar[category.key] === opt.id;
+      const isSelected = draft[category.key] === opt.id;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "avatar-option-btn";
@@ -536,26 +657,22 @@
       btn.setAttribute("aria-selected", String(isSelected));
       btn.dataset.optionId = opt.id;
 
-      if (category.kind === "color") {
-        const swatchWrap = document.createElement("span");
-        swatchWrap.className = "avatar-option-swatch-wrap";
-        swatchWrap.appendChild(buildColorSwatchSvg(opt));
-        btn.appendChild(swatchWrap);
-      } else {
-        const previewAvatar = Object.assign({}, state.myAvatar, {
-          [category.key]: opt.id,
-        });
-        btn.appendChild(Avatar.renderAvatarSvg(previewAvatar, 36));
-      }
+      const previewAvatar = Object.assign({}, draft, {
+        bg_color: isBackdropCategory ? opt.id : "#e2e8f0",
+        [category.key]: opt.id,
+      });
+      btn.appendChild(
+        Avatar.renderAvatarSvg(previewAvatar, 80, {
+          checkerTransparent: isBackdropCategory && opt.id === "transparent",
+        })
+      );
 
       const labelSpan = document.createElement("span");
       labelSpan.textContent = opt.label;
       btn.appendChild(labelSpan);
 
       btn.addEventListener("click", () => {
-        commitAvatarUpdate(
-          Object.assign({}, state.myAvatar, { [category.key]: opt.id })
-        );
+        updateDraftAvatar(Object.assign({}, getActiveDraftAvatar(), { [category.key]: opt.id }));
       });
 
       btn.addEventListener("keydown", (e) => {
@@ -574,11 +691,13 @@
 
       optionsEl.appendChild(btn);
     });
+    optionsEl.scrollTop = renderOpts && renderOpts.preserveScroll ? prevScroll : 0;
   }
 
   function renderAvatarEditor() {
     renderAvatarPreviews();
     renderAvatarEditorTabs();
+    renderAvatarEditorSwatches();
     renderAvatarEditorOptions();
     updateAvatarActionButtons();
   }
@@ -586,6 +705,8 @@
   function openAvatarEditor(returnFocusEl) {
     if (!canEditAvatar() || !window.WikiRaceAvatar) return;
     state.avatarReturnFocusEl = returnFocusEl || document.activeElement;
+    state.draftAvatar = state.myAvatar ? { ...state.myAvatar } : window.WikiRaceAvatar.defaultAvatar();
+    state.draftHistory = [];
     const overlay = $("avatar-editor-overlay");
     if (!overlay) return;
     overlay.classList.remove("hidden");
@@ -598,6 +719,8 @@
 
   function closeAvatarEditor() {
     const overlay = $("avatar-editor-overlay");
+    state.draftAvatar = null;
+    state.draftHistory = [];
     if (!overlay || overlay.classList.contains("hidden")) return;
     overlay.classList.add("hidden");
     const target = state.avatarReturnFocusEl;
@@ -608,56 +731,89 @@
   }
 
   // Rendering helpers (all usernames rendered exclusively via textContent)
+  const LOBBY_MAX_PLAYERS = 8;
+
   function renderPlayerList(listEl, players, showClicks) {
     listEl.innerHTML = "";
+    const isLobbyList = !showClicks;
     for (const p of players) {
       const li = document.createElement("li");
-      li.className = `player-item${p.connected ? "" : " offline"}`;
+      li.className = `player-item${isLobbyList ? " lobby-player-item" : ""}${p.connected ? "" : " offline"}`;
 
       const left = document.createElement("div");
       left.className = "player-name-wrap";
 
       if (window.WikiRaceAvatar) {
-        left.appendChild(window.WikiRaceAvatar.renderAvatarSvg(p.avatar, showClicks ? 24 : 28));
+        left.appendChild(
+          window.WikiRaceAvatar.renderAvatarSvg(p.avatar, isLobbyList ? 56 : 24)
+        );
       }
+
+      const info = document.createElement("div");
+      info.className = "player-info-col";
 
       const nameSpan = document.createElement("span");
       nameSpan.className = "player-name";
       nameSpan.textContent = p.username;
-      left.appendChild(nameSpan);
+      info.appendChild(nameSpan);
 
+      const tagsWrap = document.createElement("div");
+      tagsWrap.className = "player-tags-row";
       if (p.username === state.host) {
         const hostTag = document.createElement("span");
         hostTag.className = "tag";
         hostTag.textContent = "Host";
-        left.appendChild(hostTag);
+        tagsWrap.appendChild(hostTag);
       }
       if (p.username === state.username) {
         const youTag = document.createElement("span");
         youTag.className = "tag tag-you";
         youTag.textContent = "You";
-        left.appendChild(youTag);
+        tagsWrap.appendChild(youTag);
       }
       if (p.quit) {
         const quitTag = document.createElement("span");
         quitTag.className = "tag tag-quit";
         quitTag.textContent = "Quit";
-        left.appendChild(quitTag);
+        tagsWrap.appendChild(quitTag);
       } else if (p.disqualified) {
         const dqTag = document.createElement("span");
         dqTag.className = "tag tag-dq";
         dqTag.textContent = "Disqualified";
-        left.appendChild(dqTag);
+        tagsWrap.appendChild(dqTag);
       } else if (!p.connected) {
         const offTag = document.createElement("span");
         offTag.className = "tag tag-off";
         offTag.textContent = "Offline";
-        left.appendChild(offTag);
+        tagsWrap.appendChild(offTag);
+      }
+      if (isLobbyList) {
+        if (tagsWrap.childElementCount > 0) {
+          info.appendChild(tagsWrap);
+        }
+        left.appendChild(info);
+      } else {
+        left.appendChild(nameSpan);
+        for (const badge of Array.from(tagsWrap.children)) {
+          left.appendChild(badge);
+        }
       }
 
       li.appendChild(left);
 
-      if (showClicks) {
+      if (isLobbyList && p.username === state.username) {
+        const editBtn = document.createElement("button");
+        editBtn.id = "btn-lobby-avatar-edit";
+        editBtn.type = "button";
+        editBtn.className = "btn btn-secondary btn-sm lobby-edit-btn";
+        editBtn.textContent = "Edit";
+        editBtn.setAttribute("aria-label", "Edit avatar");
+        editBtn.disabled = state.roomState !== "LOBBY";
+        editBtn.addEventListener("click", () => {
+          openAvatarEditor(editBtn);
+        });
+        li.appendChild(editBtn);
+      } else if (showClicks) {
         const clicksSpan = document.createElement("span");
         clicksSpan.className = "mono label-muted";
         clicksSpan.textContent = `${p.clicks} ${p.clicks === 1 ? "click" : "clicks"}`;
@@ -666,6 +822,57 @@
 
       listEl.appendChild(li);
     }
+
+    if (isLobbyList) {
+      const openSlots = Math.max(0, LOBBY_MAX_PLAYERS - players.length);
+      const placeholderCount = Math.min(2, openSlots);
+      for (let i = 0; i < placeholderCount; i += 1) {
+        const ph = document.createElement("li");
+        ph.className = "player-item lobby-player-item player-placeholder";
+        ph.setAttribute("aria-hidden", "true");
+
+        const ring = document.createElement("span");
+        ring.className = "placeholder-avatar-ring";
+        ph.appendChild(ring);
+
+        const label = document.createElement("span");
+        label.className = "placeholder-text";
+        label.textContent = "Waiting for a friend";
+        ph.appendChild(label);
+
+        listEl.appendChild(ph);
+      }
+    }
+  }
+
+  function renderSlotStatus(slot) {
+    const statusEl = $(`slot-status-${slot}`);
+    if (!statusEl) return;
+    const isPending = Boolean(state.slotPending[slot]);
+    const errMsg = state.slotError[slot];
+    const rerollBtn = $(`btn-reroll-${slot}`);
+    if (rerollBtn) rerollBtn.disabled = isPending;
+
+    if (isPending) {
+      statusEl.textContent = state.slotPendingText[slot] || "Loading article…";
+      statusEl.className = "slot-status loading";
+      statusEl.setAttribute("role", "status");
+    } else if (errMsg) {
+      statusEl.textContent = errMsg;
+      statusEl.className = "slot-status error";
+      statusEl.setAttribute("role", "alert");
+    } else {
+      statusEl.textContent = "";
+      statusEl.className = "slot-status hidden";
+      statusEl.removeAttribute("role");
+    }
+  }
+
+  function clearSlotStatus(slot) {
+    state.slotPending[slot] = false;
+    state.slotPendingText[slot] = "";
+    state.slotError[slot] = "";
+    renderSlotStatus(slot);
   }
 
   function renderLobby() {
@@ -681,38 +888,58 @@
 
     const isHost = state.username === state.host;
     $("lobby-role-badge").textContent = isHost ? "You are Host" : "Player";
+    $("host-controls-start").classList.toggle("hidden", !isHost);
+    $("host-controls-end").classList.toggle("hidden", !isHost);
     $("lobby-host-config").classList.toggle("hidden", !isHost);
     $("lobby-readonly-config").classList.toggle("hidden", isHost);
+    $("ro-start-title").classList.toggle("hidden", isHost);
+    $("ro-end-title").classList.toggle("hidden", isHost);
 
     renderConfigSummary();
   }
 
   function renderConfigSummary() {
+    const isHost = state.username === state.host;
     const startText = state.startConfig ? state.startConfig.title : "Not selected";
     const endText = state.endConfig ? state.endConfig.title : "Not selected";
 
     $("selected-start-title").textContent = startText;
     $("selected-end-title").textContent = endText;
     $("ro-start-title").textContent = state.startConfig
-      ? `${state.startConfig.title} (${state.startConfig.mode})`
+      ? state.startConfig.title
       : "Waiting for host…";
     $("ro-end-title").textContent = state.endConfig
-      ? `${state.endConfig.title} (${state.endConfig.mode})`
+      ? state.endConfig.title
       : "Waiting for host…";
 
-    if (state.startConfig) {
-      applySlotModeUI("start", state.startConfig.mode);
-    }
-    if (state.endConfig) {
-      applySlotModeUI("end", state.endConfig.mode);
-    }
+    const startMode = state.startConfig ? state.startConfig.mode : state.slotModes.start;
+    const endMode = state.endConfig ? state.endConfig.mode : state.slotModes.end;
+
+    applySlotModeUI("start", startMode);
+    applySlotModeUI("end", endMode);
 
     const canStart =
-      state.username === state.host &&
+      isHost &&
       Boolean(state.startConfig) &&
       Boolean(state.endConfig) &&
       state.startConfig.title !== state.endConfig.title;
     $("btn-start-game").disabled = !canStart;
+
+    const startHintEl = $("start-game-hint");
+    if (startHintEl) {
+      let startReason = "";
+      if (!state.startConfig && !state.endConfig) {
+        startReason = "Pick a start article and a target article to start.";
+      } else if (!state.startConfig) {
+        startReason = "Pick a start article to start.";
+      } else if (!state.endConfig) {
+        startReason = "Pick a target article to start.";
+      } else if (state.startConfig.title === state.endConfig.title) {
+        startReason = "Start and target must be different articles.";
+      }
+      startHintEl.textContent = startReason;
+      startHintEl.classList.toggle("hidden", !isHost || !startReason);
+    }
     $("toggle-tab-disqualify").checked = Boolean(state.disqualifyOnTabSwitch);
     $("ro-tab-rule").textContent = state.disqualifyOnTabSwitch
       ? "No tab switching (disqualifies)"
@@ -724,7 +951,10 @@
       titleEl: $("lobby-target-name"),
       descEl: $("lobby-target-desc"),
       extractEl: $("lobby-target-extract"),
+      expandBtnEl: $("btn-lobby-target-expand"),
     });
+    renderSlotStatus("start");
+    renderSlotStatus("end");
   }
 
   function renderTargetSummaryCard(summary, els) {
@@ -732,10 +962,23 @@
       summary && (summary.description || summary.extract || summary.thumbnail_url);
     if (!hasDetails) {
       els.cardEl.classList.add("hidden");
+      if (els.expandBtnEl) {
+        els.expandBtnEl.classList.add("hidden");
+      }
       return;
     }
     els.cardEl.classList.remove("hidden");
     els.titleEl.textContent = summary.title || "";
+
+    if (els.expandBtnEl) {
+      const nextTitle = summary.title || "";
+      if (state.lastEndTitle !== nextTitle) {
+        state.lastEndTitle = nextTitle;
+        els.cardEl.classList.remove("expanded");
+        els.expandBtnEl.setAttribute("aria-expanded", "false");
+        els.expandBtnEl.textContent = "Read full summary";
+      }
+    }
 
     if (summary.description) {
       els.descEl.textContent = summary.description;
@@ -748,9 +991,15 @@
     if (summary.extract) {
       els.extractEl.textContent = summary.extract;
       els.extractEl.classList.remove("hidden");
+      if (els.expandBtnEl) {
+        els.expandBtnEl.classList.remove("hidden");
+      }
     } else {
       els.extractEl.textContent = "";
       els.extractEl.classList.add("hidden");
+      if (els.expandBtnEl) {
+        els.expandBtnEl.classList.add("hidden");
+      }
     }
 
     if (summary.thumbnail_url && summary.thumbnail_url.startsWith("https://")) {
@@ -769,11 +1018,21 @@
 
   function applySlotModeUI(slot, mode) {
     state.slotModes[slot] = mode;
-    document.querySelectorAll(`.seg-btn[data-slot="${slot}"]`).forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.mode === mode);
-    });
     $(`manual-picker-${slot}`).classList.toggle("hidden", mode !== "manual");
     $(`random-picker-${slot}`).classList.toggle("hidden", mode !== "random");
+
+    const badge = $(`badge-${slot}-mode`);
+    if (badge) {
+      badge.textContent = "Random";
+      badge.classList.toggle("hidden", mode !== "random");
+    }
+
+    const isHost = state.username === state.host;
+    const cfg = slot === "start" ? state.startConfig : state.endConfig;
+    const selTitleEl = $(`selected-${slot}-title`);
+    if (selTitleEl) {
+      selTitleEl.classList.toggle("hidden", !isHost || (!cfg && mode === "manual"));
+    }
   }
 
   function startCountdownOverlay(startAt, serverNow) {
@@ -1107,6 +1366,56 @@
       border-left: 3px solid #a2a9b1;
       background: #f8f9fa;
     }
+    html[data-theme="dark"],
+    html[data-theme="dark"] body {
+      background: #162032;
+      color: #e2e8f0;
+    }
+    html[data-theme="dark"] a,
+    html[data-theme="dark"] a.wiki-collapsible-toggle {
+      color: #60a5fa;
+    }
+    html[data-theme="dark"] h1,
+    html[data-theme="dark"] h2,
+    html[data-theme="dark"] h3,
+    html[data-theme="dark"] h4 {
+      color: #f8fafc;
+      border-color: #334155;
+    }
+    html[data-theme="dark"] .infobox,
+    html[data-theme="dark"] .thumb,
+    html[data-theme="dark"] figure[typeof~="mw:File/Thumb"],
+    html[data-theme="dark"] figure[typeof~="mw:File/Frame"],
+    html[data-theme="dark"] table,
+    html[data-theme="dark"] .wikitable,
+    html[data-theme="dark"] .navbox,
+    html[data-theme="dark"] blockquote {
+      background: #1e293b !important;
+      color: #e2e8f0 !important;
+      border-color: #475569 !important;
+    }
+    html[data-theme="dark"] .wikitable th,
+    html[data-theme="dark"] table th {
+      background: #273549 !important;
+      color: #f1f5f9 !important;
+    }
+    html[data-theme="dark"] .thumbcaption,
+    html[data-theme="dark"] figcaption {
+      color: #cbd5e1 !important;
+    }
+    html[data-theme="dark"] .navbox-title {
+      background-color: #1e3a8a !important;
+      color: #f8fafc !important;
+    }
+    html[data-theme="dark"] .navbox-abovebelow,
+    html[data-theme="dark"] th.navbox-group,
+    html[data-theme="dark"] .navbox-subgroup .navbox-title {
+      background-color: #1e293b !important;
+      color: #e2e8f0 !important;
+    }
+    html[data-theme="dark"] .navbox-even {
+      background-color: #162032 !important;
+    }
     @media (max-width: 680px) {
       .infobox,
       .thumb,
@@ -1139,7 +1448,7 @@
       .join("\n  ");
 
     return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="${escapeHtmlAttr(getCurrentTheme())}">
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https:; style-src 'unsafe-inline' 'self' https://en.wikipedia.org; font-src https:;" />
@@ -2042,6 +2351,8 @@
         state.startConfig = msg.start;
         state.endConfig = msg.end;
         state.disqualifyOnTabSwitch = Boolean(msg.disqualify_on_tab_switch);
+        clearSlotStatus("start");
+        clearSlotStatus("end");
         renderConfigSummary();
         break;
 
@@ -2159,6 +2470,14 @@
 
       case "error":
         setMovePending(false);
+        for (const slot of ["start", "end"]) {
+          if (state.slotPending[slot]) {
+            state.slotPending[slot] = false;
+            state.slotPendingText[slot] = "";
+            state.slotError[slot] = msg.message || "Could not load article.";
+            renderSlotStatus(slot);
+          }
+        }
         showToast(msg.message || "Something went wrong.", "error");
         if (
           msg.code === "auth_required" ||
@@ -2265,16 +2584,40 @@
       const mode = btn.dataset.mode;
       applySlotModeUI(slot, mode);
       if (mode === "random") {
+        state.slotPending[slot] = true;
+        state.slotPendingText[slot] = "Picking random article…";
+        state.slotError[slot] = "";
+        renderSlotStatus(slot);
         sendWs({ type: "update_config", slot, mode: "random" });
+      } else {
+        clearSlotStatus(slot);
+        const searchEl = $(`search-${slot}`);
+        if (searchEl) searchEl.focus();
       }
     });
   });
 
   $("btn-reroll-start").addEventListener("click", () => {
+    state.slotPending.start = true;
+    state.slotPendingText.start = "Re-rolling random start…";
+    state.slotError.start = "";
+    renderSlotStatus("start");
     sendWs({ type: "reroll_article", slot: "start" });
   });
   $("btn-reroll-end").addEventListener("click", () => {
+    state.slotPending.end = true;
+    state.slotPendingText.end = "Re-rolling random target…";
+    state.slotError.end = "";
+    renderSlotStatus("end");
     sendWs({ type: "reroll_article", slot: "end" });
+  });
+
+  $("btn-lobby-target-expand").addEventListener("click", () => {
+    const card = $("lobby-target-summary");
+    const btn = $("btn-lobby-target-expand");
+    const expanded = card.classList.toggle("expanded");
+    btn.setAttribute("aria-expanded", String(expanded));
+    btn.textContent = expanded ? "Show less" : "Read full summary";
   });
 
   $("btn-start-game").addEventListener("click", () => {
@@ -2329,49 +2672,106 @@
     const list = $(`suggestions-${slot}`);
     let debounceTimer = null;
 
+    function selectSuggestion(title) {
+      input.value = title;
+      list.classList.add("hidden");
+      state.slotPending[slot] = true;
+      state.slotPendingText[slot] = "Loading article…";
+      state.slotError[slot] = "";
+      renderSlotStatus(slot);
+      sendWs({
+        type: "update_config",
+        slot,
+        mode: "manual",
+        title,
+      });
+    }
+
     input.addEventListener("input", () => {
       const q = input.value.trim();
       clearTimeout(debounceTimer);
       if (!q) {
         list.innerHTML = "";
         list.classList.add("hidden");
+        clearSlotStatus(slot);
         return;
       }
       debounceTimer = setTimeout(async () => {
+        state.slotPending[slot] = true;
+        state.slotPendingText[slot] = "Searching Wikipedia…";
+        state.slotError[slot] = "";
+        renderSlotStatus(slot);
         try {
           const resp = await fetch(`/api/wiki/search?q=${encodeURIComponent(q)}`);
           if (!resp.ok) {
+            state.slotPending[slot] = false;
+            state.slotPendingText[slot] = "";
+            state.slotError[slot] =
+              resp.status === 429
+                ? "Searching too fast. Please wait a moment."
+                : "Search failed. Please try again.";
+            renderSlotStatus(slot);
             if (resp.status === 429) {
               showToast("Searching too fast. Please wait a moment.", "error");
             }
             return;
           }
           const data = await resp.json();
+          clearSlotStatus(slot);
           list.innerHTML = "";
           if (!data.results.length) {
             list.classList.add("hidden");
+            state.slotError[slot] = "No matching articles found.";
+            renderSlotStatus(slot);
             return;
           }
-          for (const title of data.results) {
+          data.results.forEach((title, idx) => {
             const li = document.createElement("li");
-            li.textContent = title;
-            li.addEventListener("click", () => {
-              input.value = title;
-              list.classList.add("hidden");
-              sendWs({
-                type: "update_config",
-                slot,
-                mode: "manual",
-                title,
-              });
+            li.setAttribute("role", "option");
+            const optBtn = document.createElement("button");
+            optBtn.type = "button";
+            optBtn.className = "suggestion-opt-btn";
+            optBtn.textContent = title;
+            optBtn.addEventListener("click", () => selectSuggestion(title));
+            optBtn.addEventListener("keydown", (e) => {
+              const btns = list.querySelectorAll(".suggestion-opt-btn");
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                if (btns[idx + 1]) btns[idx + 1].focus();
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                if (idx === 0) input.focus();
+                else if (btns[idx - 1]) btns[idx - 1].focus();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                list.classList.add("hidden");
+                input.focus();
+              }
             });
+            li.appendChild(optBtn);
             list.appendChild(li);
-          }
+          });
           list.classList.remove("hidden");
         } catch {
           list.classList.add("hidden");
+          state.slotPending[slot] = false;
+          state.slotPendingText[slot] = "";
+          state.slotError[slot] = "Search failed. Check your connection.";
+          renderSlotStatus(slot);
         }
       }, 280);
+    });
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" && !list.classList.contains("hidden")) {
+        const first = list.querySelector(".suggestion-opt-btn");
+        if (first) {
+          e.preventDefault();
+          first.focus();
+        }
+      } else if (e.key === "Escape") {
+        list.classList.add("hidden");
+      }
     });
 
     document.addEventListener("click", (e) => {
@@ -2414,26 +2814,20 @@
   $("btn-landing-avatar-edit").addEventListener("click", () => {
     openAvatarEditor($("btn-landing-avatar-edit"));
   });
-  $("btn-lobby-avatar-edit").addEventListener("click", () => {
-    openAvatarEditor($("btn-lobby-avatar-edit"));
-  });
   $("btn-landing-shuffle").addEventListener("click", () => {
-    if (window.WikiRaceAvatar) {
-      commitAvatarUpdate(window.WikiRaceAvatar.randomAvatar());
-    }
-  });
-  $("btn-lobby-shuffle").addEventListener("click", () => {
     if (window.WikiRaceAvatar) {
       commitAvatarUpdate(window.WikiRaceAvatar.randomAvatar());
     }
   });
   $("btn-editor-shuffle").addEventListener("click", () => {
     if (window.WikiRaceAvatar) {
-      commitAvatarUpdate(window.WikiRaceAvatar.randomAvatar());
+      updateDraftAvatar(window.WikiRaceAvatar.randomAvatar());
+      renderAvatarEditorOptions();
     }
   });
-  $("btn-editor-undo").addEventListener("click", undoAvatarEdit);
-  $("btn-editor-reset").addEventListener("click", resetAvatarEdit);
+  $("btn-editor-undo").addEventListener("click", undoDraftAvatarEdit);
+  $("btn-editor-reset").addEventListener("click", resetDraftAvatarEdit);
+  $("btn-editor-save").addEventListener("click", saveDraftAvatar);
   $("btn-close-avatar-editor").addEventListener("click", closeAvatarEditor);
   $("avatar-editor-overlay").addEventListener("click", (e) => {
     if (e.target === $("avatar-editor-overlay")) {
@@ -2485,7 +2879,55 @@
     syncIframeHeight,
   };
 
+  function getInitialTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "dark" || saved === "light") {
+        return saved;
+      }
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+    return "light";
+  }
+
+  function getCurrentTheme() {
+    return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  }
+
+  function applyTheme(theme, persist = false) {
+    const normalized = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = normalized;
+    const isDark = normalized === "dark";
+    document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(isDark));
+      btn.setAttribute(
+        "aria-label",
+        isDark ? "Switch to white theme" : "Switch to dark theme"
+      );
+      btn.textContent = isDark ? "White theme" : "Dark theme";
+    });
+    const frame = $("article-frame");
+    if (frame && frame.contentDocument && frame.contentDocument.documentElement) {
+      frame.contentDocument.documentElement.dataset.theme = normalized;
+    }
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, normalized);
+      } catch {
+        // Ignore storage write errors
+      }
+    }
+  }
+
+  document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyTheme(getCurrentTheme() === "dark" ? "light" : "dark", true);
+    });
+  });
+
   // Bootstrapping from localStorage & ?room= query parameter
+  applyTheme(getInitialTheme(), false);
   state.myAvatar = loadSavedAvatar();
   renderAvatarPreviews();
   const savedUsername = localStorage.getItem(USERNAME_STORAGE_KEY);
