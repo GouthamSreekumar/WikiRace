@@ -30,7 +30,7 @@ from app.models import (
     WikiSearchResponse,
 )
 from app.rooms import MAX_PLAYERS_PER_ROOM, RoomManager
-from app.wiki import WikiClient, WikiError
+from app.wiki import WikiClient, WikiError, normalize_wiki_map_url
 from app.ws_handlers import ConnectionHub, router as ws_router
 
 CLEANUP_INTERVAL_SECONDS = 10.0
@@ -475,6 +475,29 @@ def create_app(
         except WikiError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         return WikiSearchResponse(query=cleaned, results=results)
+
+    @app.get("/api/wiki/map")
+    async def proxy_wiki_map(
+        request: Request,
+        url: str = Query(..., min_length=1, max_length=2048),
+    ) -> Response:
+        """Proxy Wikimedia Kartographer static map images with Wikipedia Referer."""
+        normalized_url = normalize_wiki_map_url(url)
+        if normalized_url is None:
+            raise HTTPException(status_code=400, detail="Invalid Wikimedia map URL.")
+        wiki: WikiClient = request.app.state.wiki_client
+        try:
+            content, media_type = await wiki.fetch_map_image(normalized_url)
+        except WikiError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={
+                "Cache-Control": "public, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     return app
 

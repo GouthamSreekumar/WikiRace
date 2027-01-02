@@ -316,63 +316,57 @@
   <!-- GAME VIEW -->
   <main id="view-game" class="view view-game">
     <header id="race-header" class="race-header">
-      <div class="race-meta">
-        <button id="btn-toc-drawer" class="btn btn-secondary btn-sm hidden" type="button">
-          Contents
-        </button>
-        <button id="btn-back-article" class="btn btn-secondary btn-sm" type="button" disabled>
-          ← Back
-        </button>
-        <div class="meta-item">
-          <span class="label-muted">Target</span>
-          <strong id="race-target-title" class="target-highlight">—</strong>
-          <button id="btn-target-info" class="btn-info hidden" type="button" title="About target article"
-            aria-label="About target article">?</button>
+      <button id="btn-back-article" class="btn btn-secondary race-bar-btn race-back-desktop" type="button" disabled>
+        ← Back
+      </button>
+
+      <div class="race-header-main">
+        <div class="race-target-block">
+          <div class="race-target-label-row">
+            <span class="race-target-label">Target</span>
+            <span id="race-connection-pill" class="conn-pill conn-ok">Live</span>
+            <span id="race-tab-rule-item" class="race-tab-rule-item hidden">
+              <span id="race-tab-rule-pill" class="rule-pill">No Tab Switching</span>
+            </span>
+          </div>
+          <div class="race-target-title-row">
+            <strong id="race-target-title" class="race-target-title">—</strong>
+            <button id="btn-target-info" class="btn-info hidden" type="button" title="About target article"
+              aria-label="About target article">ⓘ</button>
+          </div>
         </div>
-        <div class="meta-item">
-          <span class="label-muted">Time</span>
-          <strong id="race-timer" class="mono">00:00.0</strong>
+
+        <div class="race-stats-block">
+          <div class="race-countdown-line">
+            <span id="race-timer" class="race-elapsed mono" aria-label="Elapsed time">00:00.0</span>
+            <strong id="race-countdown" class="race-countdown mono" aria-label="Time remaining">10:00</strong>
+          </div>
+          <div class="race-clicks-line">
+            <strong id="race-clicks" class="mono">0</strong> <span id="race-clicks-unit">clicks</span>
+          </div>
         </div>
-        <div class="meta-item">
-          <span class="label-muted">Time Left</span>
-          <strong id="race-countdown" class="mono">10:00</strong>
-        </div>
-        <div class="meta-item">
-          <span class="label-muted">Clicks</span>
-          <strong id="race-clicks" class="mono">0</strong>
-        </div>
-        <div class="meta-item">
-          <span id="race-connection-pill" class="conn-pill conn-ok">Live</span>
-        </div>
-        <div id="race-tab-rule-item" class="meta-item hidden">
-          <span id="race-tab-rule-pill" class="rule-pill">No Tab Switching</span>
-        </div>
-        <button class="btn btn-ghost btn-sm theme-toggle-btn" type="button" data-theme-toggle aria-pressed="false">
+      </div>
+
+      <div class="race-header-actions">
+        <button class="btn btn-secondary race-bar-btn race-theme-btn theme-toggle-btn" type="button" data-theme-toggle aria-pressed="false">
           Dark theme
         </button>
-        <button id="btn-leave-game" class="btn btn-ghost btn-sm race-leave-btn" type="button">
-          Leave Room
+        <button id="btn-leave-game" class="btn btn-secondary race-bar-btn race-leave-btn" type="button"
+          aria-label="Leave room">
+          Leave
         </button>
-      </div>
-      <div class="race-path-bar">
-        <span class="label-muted">Path:</span>
-        <div id="race-path-trail" class="path-trail"></div>
-      </div>
-      <div class="race-players-bar">
-        <span class="label-muted">Racers:</span>
-        <ul id="race-players-list" class="player-list horizontal"></ul>
       </div>
     </header>
 
     <div id="race-layout" class="race-layout toc-hidden">
-      <aside id="toc-sidebar" class="toc-sidebar card" aria-label="Table of contents">
+      <aside id="toc-sidebar" class="toc-sidebar" aria-label="Table of contents">
         <div class="toc-heading">Contents</div>
         <nav id="toc-nav" class="toc-nav">
           <ul id="toc-list" class="toc-list"></ul>
         </nav>
       </aside>
 
-      <section id="article-pane" class="article-pane card">
+      <section id="article-pane" class="article-pane">
         <div id="move-loading-bar" class="loading-bar hidden">Loading article…</div>
         <div id="disqualified-banner" class="disqualified-banner hidden" role="alert">
           <strong>Disqualified</strong> — FOOOOOOOOOOOOOOOOL
@@ -383,6 +377,44 @@
         <iframe id="article-frame" class="article-frame" sandbox="allow-same-origin" scrolling="no"
           title="Wikipedia article"></iframe>
       </section>
+
+      <aside id="race-sidebar" class="race-sidebar" aria-label="Racers and path">
+        <div class="race-sidebar-dialog">
+          <div class="race-sidebar-mobile-head">
+            <span class="toc-heading">Racers</span>
+            <button id="btn-close-racers-drawer" class="btn btn-ghost btn-sm" type="button">Close</button>
+          </div>
+          <div class="race-sidebar-section">
+            <h2 class="race-sidebar-heading race-racers-desktop-heading">Racers</h2>
+            <ul id="race-players-list" class="race-players-list"></ul>
+          </div>
+          <div class="race-sidebar-section">
+            <h2 class="race-sidebar-heading">Your path</h2>
+            <div id="race-path-trail" class="path-trail"></div>
+          </div>
+          <div class="race-sidebar-mobile-actions">
+            <button class="btn btn-secondary race-bar-btn theme-toggle-btn" type="button" data-theme-toggle aria-pressed="false">
+              Dark theme
+            </button>
+            <button id="btn-leave-game-mobile" class="btn btn-secondary race-bar-btn" type="button">
+              Leave
+            </button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <div id="race-mobile-bar" class="race-mobile-bar" aria-label="Race controls">
+      <button id="btn-back-article-mobile" class="btn btn-secondary race-bar-btn" type="button" disabled>
+        ← Back
+      </button>
+      <button id="btn-toc-drawer" class="btn btn-secondary race-bar-btn hidden" type="button">
+        Contents
+      </button>
+      <button id="btn-racers-drawer" class="btn btn-secondary race-bar-btn" type="button"
+        aria-expanded="false" aria-controls="race-sidebar">
+        Racers <span id="race-mobile-player-count" class="race-mobile-count">0</span>
+      </button>
     </div>
   </main>
 

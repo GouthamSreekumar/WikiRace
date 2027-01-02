@@ -8,6 +8,9 @@ import json
 import httpx
 import pytest
 
+from fastapi.testclient import TestClient
+
+from app.main import create_app
 from app.wiki import (
     ByteTTLLRUCache,
     CachedArticle,
@@ -16,6 +19,7 @@ from app.wiki import (
     extract_article_title_from_href,
     has_disallowed_namespace,
     normalize_title,
+    normalize_wiki_map_url,
     sanitize_and_extract_html,
     sanitize_article_document,
 )
@@ -444,5 +448,51 @@ def test_css_sanitizer_blocks_escaped_urls_and_imports_via_tinycss2() -> None:
     assert "color: #202122" in sanitized
     assert "border-collapse: collapse" in sanitized
     assert links == frozenset({"Valid Page"})
+
+
+def test_kartographer_map_srcset_commas_and_proxy_endpoint() -> None:
+    map_1x = "https://maps.wikimedia.org/img/osm-intl,a,a,a,250x200.png?lang=en&domain=en.wikipedia.org&title=Mesmay"
+    map_2x = "https://maps.wikimedia.org/img/osm-intl,a,a,a,250x200@2x.png?lang=en&domain=en.wikipedia.org&title=Mesmay"
+    raw_html = f"""
+    <html>
+      <body>
+        <img src="{map_1x}" srcset="{map_2x} 2x" alt="Map" />
+      </body>
+    </html>
+    """
+    _, sanitized, _, _ = sanitize_article_document(raw_html, fallback_title="Mesmay")
+    assert 'src="/api/wiki/map?url=https%3A%2F%2Fmaps.wikimedia.org%2Fimg%2Fosm-intl%2Ca%2Ca%2Ca%2C250x200.png' in sanitized
+    assert 'srcset="/api/wiki/map?url=https%3A%2F%2Fmaps.wikimedia.org%2Fimg%2Fosm-intl%2Ca%2Ca%2Ca%2C250x200%402x.png' in sanitized
+    assert " 2x" in sanitized
+
+    assert normalize_wiki_map_url(map_1x) == map_1x
+    assert normalize_wiki_map_url("https://evil.example/img/a.png") is None
+    assert normalize_wiki_map_url("https://maps.wikimedia.org/img/../secret.png") is None
+    assert normalize_wiki_map_url("https://maps.wikimedia.org@evil.example/img/a.png") is None
+    assert normalize_wiki_map_url("http://maps.wikimedia.org/img/a.png") is None
+
+    seen_headers: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_headers.append(dict(request.headers))
+        return httpx.Response(200, content=b"\x89PNG\r\n\x1a\n", headers={"Content-Type": "image/png"})
+
+    transport = httpx.MockTransport(handler)
+    http_client = httpx.AsyncClient(transport=transport)
+    wc = WikiClient(http_client=http_client)
+    test_app = create_app(wiki_client=wc)
+    with TestClient(test_app) as client:
+        bad = client.get("/api/wiki/map", params={"url": "https://evil.example/img/foo.png"})
+        assert bad.status_code == 400
+
+        ok = client.get("/api/wiki/map", params={"url": map_1x})
+        assert ok.status_code == 200
+        assert ok.headers["content-type"].startswith("image/png")
+        assert ok.headers.get("x-content-type-options") == "nosniff"
+        assert ok.content.startswith(b"\x89PNG")
+
+    assert seen_headers and seen_headers[0].get("referer") == "https://en.wikipedia.org/"
+    asyncio.run(http_client.aclose())
+
 
 

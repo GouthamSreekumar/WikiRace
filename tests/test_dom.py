@@ -2021,11 +2021,132 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                       widths: Array.from(document.querySelectorAll('#race-players-list svg.avatar-svg')).map(
                         (el) => Number(el.getAttribute('width'))
                       ),
+                      selfText: document.querySelector('#race-players-list .is-self .player-name')?.textContent || '',
                     }))()
                     """,
                     msg_id=171,
                 )
-                assert race_avatars == {"count": 2, "widths": [24, 24]}
+                assert race_avatars == {"count": 2, "widths": [40, 40], "selfText": "Alice (you)"}
+
+                # Verify desktop (1280px) Race 3-area layout and phone (390px / 320px) drawers + zero overflow
+                async def _race_set_metrics(width: int, height: int, mobile: bool, req_id: int) -> None:
+                    await cdp.send(
+                        json.dumps(
+                            {
+                                "id": req_id,
+                                "method": "Emulation.setDeviceMetricsOverride",
+                                "params": {
+                                    "width": width,
+                                    "height": height,
+                                    "deviceScaleFactor": 2 if mobile else 1,
+                                    "mobile": mobile,
+                                },
+                            }
+                        )
+                    )
+                    while True:
+                        raw = await asyncio.wait_for(cdp.recv(), timeout=5.0)
+                        msg = json.loads(raw)
+                        if msg.get("id") == req_id:
+                            assert "error" not in msg, f"CDP metrics error: {msg}"
+                            break
+
+                async def _race_clear_metrics(req_id: int) -> None:
+                    await cdp.send(
+                        json.dumps({"id": req_id, "method": "Emulation.clearDeviceMetricsOverride"})
+                    )
+                    while True:
+                        raw = await asyncio.wait_for(cdp.recv(), timeout=5.0)
+                        msg = json.loads(raw)
+                        if msg.get("id") == req_id:
+                            break
+
+                await _race_set_metrics(1280, 800, False, 1711)
+                race_desktop = await _cdp_eval(
+                    cdp,
+                    """
+                    (() => {
+                      const header = document.getElementById('race-header');
+                      const article = document.getElementById('article-pane');
+                      const sidebar = document.getElementById('race-sidebar');
+                      const mobileBar = document.getElementById('race-mobile-bar');
+                      const aRect = article.getBoundingClientRect();
+                      const sRect = sidebar.getBoundingClientRect();
+                      return {
+                        noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+                        headerBg: getComputedStyle(header).backgroundColor,
+                        sidebarVisible: getComputedStyle(sidebar).display !== 'none',
+                        sidebarRightOfArticle: sRect.left >= aRect.right - 1,
+                        mobileBarHidden: getComputedStyle(mobileBar).display === 'none',
+                        leaveVisible: getComputedStyle(document.getElementById('btn-leave-game')).display !== 'none',
+                        pathInsideSidebar: sidebar.contains(document.getElementById('race-path-trail')),
+                        playersInsideSidebar: sidebar.contains(document.getElementById('race-players-list')),
+                      };
+                    })()
+                    """,
+                    msg_id=1712,
+                )
+                assert race_desktop["noHorizOverflow"] is True
+                assert race_desktop["sidebarVisible"] is True
+                assert race_desktop["sidebarRightOfArticle"] is True
+                assert race_desktop["mobileBarHidden"] is True
+                assert race_desktop["leaveVisible"] is True
+                assert race_desktop["pathInsideSidebar"] is True
+                assert race_desktop["playersInsideSidebar"] is True
+
+                await _race_set_metrics(390, 844, True, 1713)
+                race_phone = await _cdp_eval(
+                    cdp,
+                    """
+                    (() => {
+                      const mobileBar = document.getElementById('race-mobile-bar');
+                      const racersBtn = document.getElementById('btn-racers-drawer');
+                      const backMob = document.getElementById('btn-back-article-mobile');
+                      const sidebar = document.getElementById('race-sidebar');
+                      const closedDisplay = getComputedStyle(sidebar).display;
+                      racersBtn.click();
+                      const opened = sidebar.classList.contains('drawer-open');
+                      const openDisplay = getComputedStyle(sidebar).display;
+                      const leaveMob = document.getElementById('btn-leave-game-mobile');
+                      const leaveMobHeight = leaveMob.getBoundingClientRect().height;
+                      const pathVisibleInDrawer = sidebar.contains(document.getElementById('race-path-trail')) && getComputedStyle(document.getElementById('race-path-trail')).display !== 'none';
+                      document.getElementById('btn-close-racers-drawer').click();
+                      const closedAfterClick = !sidebar.classList.contains('drawer-open');
+                      return {
+                        noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+                        mobileBarVisible: getComputedStyle(mobileBar).display === 'flex',
+                        backMobHeight: backMob.getBoundingClientRect().height,
+                        racersBtnText: racersBtn.textContent.replace(/\\s+/g, ' ').trim(),
+                        closedDisplay,
+                        opened,
+                        openDisplay,
+                        leaveMobHeight,
+                        pathVisibleInDrawer,
+                        closedAfterClick,
+                      };
+                    })()
+                    """,
+                    msg_id=1714,
+                )
+                assert race_phone["noHorizOverflow"] is True
+                assert race_phone["mobileBarVisible"] is True
+                assert race_phone["backMobHeight"] >= 44
+                assert race_phone["racersBtnText"] == "Racers 2"
+                assert race_phone["closedDisplay"] == "none"
+                assert race_phone["opened"] is True
+                assert race_phone["openDisplay"] == "flex"
+                assert race_phone["leaveMobHeight"] >= 44
+                assert race_phone["pathVisibleInDrawer"] is True
+                assert race_phone["closedAfterClick"] is True
+
+                await _race_set_metrics(320, 568, True, 1716)
+                race_320 = await _cdp_eval(
+                    cdp,
+                    "(() => ({ noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth }))()",
+                    msg_id=1717,
+                )
+                assert race_320["noHorizOverflow"] is True
+                await _race_clear_metrics(1718)
 
                 # Verify mid-race dark theme toggle updates both outer shell and #article-frame contentDocument
                 race_theme_res = await _cdp_eval(

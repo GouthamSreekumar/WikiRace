@@ -482,26 +482,52 @@ def is_obvious_list_title(title: str) -> bool:
     return lowered.startswith(LIST_TITLE_PREFIXES)
 
 
+_WIKI_MAP_HOST = "maps.wikimedia.org"
+_WIKI_MAP_PATH_PREFIX = "/img/"
+_SRCSET_SPLIT_RE = re.compile(r",\s+|,(?=(?:https?:)?//)")
+
+
+def normalize_wiki_map_url(raw_url: str) -> str | None:
+    """Validate and return a canonical https://maps.wikimedia.org/img/... URL, or None."""
+    candidate = raw_url.strip()
+    if not candidate or len(candidate) > 2048 or any(ch.isspace() for ch in candidate):
+        return None
+    parsed = urlparse(candidate)
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc.lower() != _WIKI_MAP_HOST
+        or not parsed.path.startswith(_WIKI_MAP_PATH_PREFIX)
+        or ".." in parsed.path
+    ):
+        return None
+    return candidate
+
+
 def _rewrite_image_url(raw_url: str) -> str | None:
     """Upgrade protocol-relative or Wikipedia-relative image URLs to https."""
     url = raw_url.strip()
     if not url:
         return None
     if url.startswith("//"):
-        return f"https:{url}"
-    if url.startswith("/"):
-        return f"https://en.wikipedia.org{url}"
-    if url.startswith("https://"):
-        return url
-    if url.startswith("http://"):
-        return "https://" + url[len("http://") :]
-    return None
+        resolved = f"https:{url}"
+    elif url.startswith("/"):
+        resolved = f"https://en.wikipedia.org{url}"
+    elif url.startswith("https://"):
+        resolved = url
+    elif url.startswith("http://"):
+        resolved = "https://" + url[len("http://") :]
+    else:
+        return None
+    map_url = normalize_wiki_map_url(resolved)
+    if map_url is not None:
+        return f"/api/wiki/map?url={quote(map_url, safe='')}"
+    return resolved
 
 
 def _rewrite_srcset(raw_srcset: str) -> str | None:
-    """Upgrade all URLs inside an image srcset attribute to https."""
+    """Upgrade all URLs inside an image srcset attribute while preserving URL commas."""
     rewritten: list[str] = []
-    for candidate in raw_srcset.split(","):
+    for candidate in _SRCSET_SPLIT_RE.split(raw_srcset.strip()):
         parts = candidate.strip().split()
         if not parts:
             continue
@@ -1008,22 +1034,21 @@ class WikiClient:
         url: str,
         params: dict[str, str | int] | None = None,
         priority: bool = True,
+        headers: dict[str, str] | None = None,
     ) -> httpx.Response:
         """Perform an HTTP request under the priority semaphore, retrying once on timeout/5xx."""
         last_error: Exception | None = None
         async with self._semaphore.slot(priority=priority):
             for attempt in range(2):
                 try:
-                    req_headers = (
-                        None
-                        if (self._client.headers.get("user-agent") or "").strip()
-                        else {"User-Agent": self.user_agent}
-                    )
+                    req_headers = dict(headers) if headers else {}
+                    if not (self._client.headers.get("user-agent") or "").strip():
+                        req_headers.setdefault("User-Agent", self.user_agent)
                     response = await self._client.request(
                         method,
                         url,
                         params=params,
-                        headers=req_headers,
+                        headers=req_headers or None,
                     )
                     if response.status_code in (429, 500, 502, 503, 504):
                         if attempt == 0:
@@ -1250,6 +1275,22 @@ class WikiClient:
             return resp.content
         except WikiError:
             return None
+
+    async def fetch_map_image(self, raw_url: str) -> tuple[bytes, str]:
+        """Fetch a validated Wikimedia Kartographer map image with Wikipedia Referer."""
+        map_url = normalize_wiki_map_url(raw_url)
+        if map_url is None:
+            raise WikiError("Invalid Wikimedia map URL.")
+        resp = await self._request(
+            "GET",
+            map_url,
+            priority=False,
+            headers={"Referer": "https://en.wikipedia.org/"},
+        )
+        content_type = resp.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if not content_type.startswith("image/"):
+            raise WikiError("Wikimedia map response was not an image.")
+        return resp.content, content_type
 
     async def get_article_summary(
         self, title: str, priority: bool = False

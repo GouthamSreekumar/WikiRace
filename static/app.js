@@ -149,14 +149,24 @@
   }
 
   function updateBackButton() {
-    const btn = $("btn-back-article");
-    if (!btn) return;
-    btn.disabled =
+    const disabled =
       !state.canGoBack ||
       state.roomState !== "RUNNING" ||
       state.movePending ||
       state.articleLocked ||
       state.disqualified;
+    for (const id of ["btn-back-article", "btn-back-article-mobile"]) {
+      const btn = $(id);
+      if (btn) btn.disabled = disabled;
+    }
+  }
+
+  function renderRaceClicks(count) {
+    const clicks = Math.max(0, Number(count) || 0);
+    const clicksEl = $("race-clicks");
+    if (clicksEl) clicksEl.textContent = String(clicks);
+    const unitEl = $("race-clicks-unit");
+    if (unitEl) unitEl.textContent = clicks === 1 ? "click" : "clicks";
   }
 
   function setMovePending(pending, loadingTitle = "") {
@@ -746,7 +756,7 @@
 
       if (window.WikiRaceAvatar) {
         left.appendChild(
-          window.WikiRaceAvatar.renderAvatarSvg(p.avatar, isLobbyList ? 56 : 24)
+          window.WikiRaceAvatar.renderAvatarSvg(p.avatar, isLobbyList ? 56 : 40)
         );
       }
 
@@ -755,12 +765,16 @@
 
       const nameSpan = document.createElement("span");
       nameSpan.className = "player-name";
-      nameSpan.textContent = p.username;
+      nameSpan.textContent = isLobbyList
+        ? p.username
+        : isSelf
+        ? `${p.username} (you)`
+        : p.username;
       info.appendChild(nameSpan);
 
       const roles = [];
-      if (isSelf) roles.push("You");
-      if (p.username === state.host) roles.push("Host");
+      if (isLobbyList && isSelf) roles.push("You");
+      if (isLobbyList && p.username === state.host) roles.push("Host");
       if (p.quit) roles.push("Quit");
       else if (p.disqualified) roles.push("Disqualified");
       else if (!p.connected) roles.push("Offline");
@@ -774,13 +788,11 @@
         }
         left.appendChild(info);
       } else {
-        left.appendChild(nameSpan);
+        left.appendChild(info);
         for (const r of roles) {
           const tag = document.createElement("span");
           tag.className =
-            r === "You"
-              ? "tag tag-you"
-              : r === "Quit"
+            r === "Quit"
               ? "tag tag-quit"
               : r === "Disqualified"
               ? "tag tag-dq"
@@ -788,7 +800,7 @@
               ? "tag tag-off"
               : "tag";
           tag.textContent = r;
-          left.appendChild(tag);
+          info.appendChild(tag);
         }
       }
 
@@ -808,12 +820,19 @@
         li.appendChild(editBtn);
       } else if (showClicks) {
         const clicksSpan = document.createElement("span");
-        clicksSpan.className = "mono label-muted";
-        clicksSpan.textContent = `${p.clicks} ${p.clicks === 1 ? "click" : "clicks"}`;
+        clicksSpan.className = "race-player-clicks mono";
+        clicksSpan.textContent = String(p.clicks);
         li.appendChild(clicksSpan);
       }
 
       listEl.appendChild(li);
+    }
+
+    if (showClicks) {
+      const mobileCount = $("race-mobile-player-count");
+      if (mobileCount) {
+        mobileCount.textContent = String(players.length);
+      }
     }
 
     if (isLobbyList) {
@@ -1449,7 +1468,7 @@
 <html lang="en" data-theme="${escapeHtmlAttr(getCurrentTheme())}">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https:; style-src 'unsafe-inline' 'self' https://en.wikipedia.org; font-src https:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline' 'self' https://en.wikipedia.org; font-src https:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   ${stylesheetLinks}
   <style>${FALLBACK_ARTICLE_CSS}</style>
@@ -1638,6 +1657,25 @@
 
   function closeTocDrawer() {
     $("toc-drawer-overlay").classList.add("hidden");
+  }
+
+  function openRacersDrawer() {
+    const sidebar = $("race-sidebar");
+    const btn = $("btn-racers-drawer");
+    if (!sidebar) return;
+    closeTocDrawer();
+    sidebar.classList.add("drawer-open");
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    const closeBtn = $("btn-close-racers-drawer");
+    if (closeBtn) closeBtn.focus();
+  }
+
+  function closeRacersDrawer() {
+    const sidebar = $("race-sidebar");
+    const btn = $("btn-racers-drawer");
+    if (!sidebar) return;
+    sidebar.classList.remove("drawer-open");
+    if (btn) btn.setAttribute("aria-expanded", "false");
   }
 
   function scrollToIframeTarget(targetEl) {
@@ -2027,7 +2065,7 @@
       descEl: $("target-info-desc"),
       extractEl: $("target-info-extract"),
     });
-    $("race-clicks").textContent = String(Math.max(0, state.yourPath.length - 1));
+    renderRaceClicks(Math.max(0, state.yourPath.length - 1));
     updateBackButton();
     renderPathTrail();
     renderPlayerList($("race-players-list"), state.players, true);
@@ -2038,6 +2076,7 @@
   function renderResultsView(gameOver) {
     stopTimers();
     closeTocDrawer();
+    closeRacersDrawer();
     closeTargetInfoModal();
     $("countdown-overlay").classList.add("hidden");
     $("disqualified-overlay").classList.add("hidden");
@@ -2433,7 +2472,7 @@
         state.canGoBack = Boolean(msg.can_go_back);
         setMovePending(false);
         state.yourPath.push(msg.step);
-        $("race-clicks").textContent = String(msg.clicks);
+        renderRaceClicks(msg.clicks);
         renderPathTrail();
         renderArticle(msg.article);
         break;
@@ -2634,7 +2673,7 @@
     $("disqualified-overlay").classList.add("hidden");
   });
 
-  $("btn-back-article").addEventListener("click", () => {
+  function triggerBackArticle() {
     if (
       state.roomState !== "RUNNING" ||
       !state.canGoBack ||
@@ -2646,7 +2685,10 @@
     }
     setMovePending(true, "previous article");
     sendWs({ type: "back" });
-  });
+  }
+
+  $("btn-back-article").addEventListener("click", triggerBackArticle);
+  $("btn-back-article-mobile").addEventListener("click", triggerBackArticle);
 
   document.addEventListener("visibilitychange", () => {
     if (
@@ -2783,12 +2825,38 @@
   setupSearch("end");
 
   $("btn-toc-drawer").addEventListener("click", () => {
+    closeRacersDrawer();
     $("toc-drawer-overlay").classList.remove("hidden");
   });
   $("btn-close-toc-drawer").addEventListener("click", closeTocDrawer);
   $("toc-drawer-overlay").addEventListener("click", (e) => {
     if (e.target === $("toc-drawer-overlay")) {
       closeTocDrawer();
+    }
+  });
+
+  $("btn-racers-drawer").addEventListener("click", openRacersDrawer);
+  $("btn-close-racers-drawer").addEventListener("click", closeRacersDrawer);
+  $("btn-leave-game-mobile").addEventListener("click", () => {
+    closeRacersDrawer();
+    requestLeaveRoom();
+  });
+  $("race-sidebar").addEventListener("click", (e) => {
+    if (e.target === $("race-sidebar")) {
+      closeRacersDrawer();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!$("toc-drawer-overlay").classList.contains("hidden")) {
+      closeTocDrawer();
+      $("btn-toc-drawer").focus();
+    } else if ($("race-sidebar").classList.contains("drawer-open")) {
+      closeRacersDrawer();
+      $("btn-racers-drawer").focus();
+    } else if (!$("target-info-overlay").classList.contains("hidden")) {
+      closeTargetInfoModal();
     }
   });
 
