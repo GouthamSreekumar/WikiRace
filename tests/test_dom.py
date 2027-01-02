@@ -1785,7 +1785,7 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 )
                 assert polish_init_res["switchStartSecondary"] is True
                 assert polish_init_res["switchEndSecondary"] is True
-                assert polish_init_res["switchStartBg"] == "rgb(248, 249, 250)"
+                assert polish_init_res["switchStartBg"] == "rgb(255, 255, 255)"
                 assert polish_init_res["switchStartBorderWidth"] >= 1
                 assert polish_init_res["startBadgeHidden"] is True
                 assert polish_init_res["endBadgeHidden"] is True
@@ -1931,6 +1931,27 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 assert host_layout_res["scrollWidth"] <= host_layout_res["vw"]
                 assert host_layout_res["minTouchH"] >= 43.5
 
+                # Verify mockup lobby styling on 1280px desktop: #EEF2FA background, 300px players card, blue Copy invite link CTA & Start race CTA
+                lobby_mockup_desktop = await _cdp_eval(
+                    cdp,
+                    """
+                    (() => {
+                      const lobbyBg = getComputedStyle(document.getElementById('view-lobby')).backgroundColor;
+                      const playersRect = document.querySelector('.lobby-players-card').getBoundingClientRect();
+                      const inviteBg = getComputedStyle(document.getElementById('btn-copy-invite')).backgroundColor;
+                      const startBg = getComputedStyle(document.getElementById('btn-start-game')).backgroundColor;
+                      const startH = document.getElementById('btn-start-game').getBoundingClientRect().height;
+                      return { lobbyBg, playersWidth: playersRect.width, inviteBg, startBg, startH };
+                    })()
+                    """,
+                    msg_id=715,
+                )
+                assert lobby_mockup_desktop["lobbyBg"] == "rgb(238, 242, 250)"
+                assert 295 <= lobby_mockup_desktop["playersWidth"] <= 305
+                assert lobby_mockup_desktop["inviteBg"] == "rgb(36, 84, 214)"
+                assert lobby_mockup_desktop["startBg"] == "rgb(36, 84, 214)"
+                assert lobby_mockup_desktop["startH"] >= 56
+
                 await _set_metrics(390, 844, True, 72)
                 host_phone_res = await _cdp_eval(
                     cdp,
@@ -1953,6 +1974,14 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
                 assert host_phone_res["scrollWidth"] <= host_phone_res["vw"]
                 assert host_phone_res["cardsStacked"] is True
                 assert host_phone_res["slotsStacked"] is True
+
+                await _set_metrics(320, 568, True, 731)
+                lobby_narrow_res = await _cdp_eval(
+                    cdp,
+                    "(() => ({ sw: document.documentElement.scrollWidth, vw: window.innerWidth }))()",
+                    msg_id=732,
+                )
+                assert lobby_narrow_res["sw"] <= lobby_narrow_res["vw"]
                 await _clear_metrics(74)
 
                 await _cdp_eval(

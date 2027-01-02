@@ -738,7 +738,8 @@
     const isLobbyList = !showClicks;
     for (const p of players) {
       const li = document.createElement("li");
-      li.className = `player-item${isLobbyList ? " lobby-player-item" : ""}${p.connected ? "" : " offline"}`;
+      const isSelf = p.username === state.username;
+      li.className = `player-item${isLobbyList ? " lobby-player-item" : ""}${isSelf ? " is-self" : ""}${p.connected ? "" : " offline"}`;
 
       const left = document.createElement("div");
       left.className = "player-name-wrap";
@@ -757,55 +758,47 @@
       nameSpan.textContent = p.username;
       info.appendChild(nameSpan);
 
-      const tagsWrap = document.createElement("div");
-      tagsWrap.className = "player-tags-row";
-      if (p.username === state.host) {
-        const hostTag = document.createElement("span");
-        hostTag.className = "tag";
-        hostTag.textContent = "Host";
-        tagsWrap.appendChild(hostTag);
-      }
-      if (p.username === state.username) {
-        const youTag = document.createElement("span");
-        youTag.className = "tag tag-you";
-        youTag.textContent = "You";
-        tagsWrap.appendChild(youTag);
-      }
-      if (p.quit) {
-        const quitTag = document.createElement("span");
-        quitTag.className = "tag tag-quit";
-        quitTag.textContent = "Quit";
-        tagsWrap.appendChild(quitTag);
-      } else if (p.disqualified) {
-        const dqTag = document.createElement("span");
-        dqTag.className = "tag tag-dq";
-        dqTag.textContent = "Disqualified";
-        tagsWrap.appendChild(dqTag);
-      } else if (!p.connected) {
-        const offTag = document.createElement("span");
-        offTag.className = "tag tag-off";
-        offTag.textContent = "Offline";
-        tagsWrap.appendChild(offTag);
-      }
+      const roles = [];
+      if (isSelf) roles.push("You");
+      if (p.username === state.host) roles.push("Host");
+      if (p.quit) roles.push("Quit");
+      else if (p.disqualified) roles.push("Disqualified");
+      else if (!p.connected) roles.push("Offline");
+
       if (isLobbyList) {
-        if (tagsWrap.childElementCount > 0) {
-          info.appendChild(tagsWrap);
+        if (roles.length > 0) {
+          const sub = document.createElement("span");
+          sub.className = "player-subtext";
+          sub.textContent = roles.join(" · ");
+          info.appendChild(sub);
         }
         left.appendChild(info);
       } else {
         left.appendChild(nameSpan);
-        for (const badge of Array.from(tagsWrap.children)) {
-          left.appendChild(badge);
+        for (const r of roles) {
+          const tag = document.createElement("span");
+          tag.className =
+            r === "You"
+              ? "tag tag-you"
+              : r === "Quit"
+              ? "tag tag-quit"
+              : r === "Disqualified"
+              ? "tag tag-dq"
+              : r === "Offline"
+              ? "tag tag-off"
+              : "tag";
+          tag.textContent = r;
+          left.appendChild(tag);
         }
       }
 
       li.appendChild(left);
 
-      if (isLobbyList && p.username === state.username) {
+      if (isLobbyList && isSelf) {
         const editBtn = document.createElement("button");
         editBtn.id = "btn-lobby-avatar-edit";
         editBtn.type = "button";
-        editBtn.className = "btn btn-secondary btn-sm lobby-edit-btn";
+        editBtn.className = "btn btn-secondary lobby-edit-btn";
         editBtn.textContent = "Edit";
         editBtn.setAttribute("aria-label", "Edit avatar");
         editBtn.disabled = state.roomState !== "LOBBY";
@@ -917,6 +910,11 @@
 
     applySlotModeUI("start", startMode);
     applySlotModeUI("end", endMode);
+
+    const startDescEl = $("start-card-desc");
+    if (startDescEl) {
+      startDescEl.classList.toggle("hidden", !state.startConfig && isHost && startMode === "manual");
+    }
 
     const canStart =
       isHost &&
@@ -2804,7 +2802,13 @@
     }
   });
   ["lobby-target-thumb", "target-info-thumb"].forEach((id) => {
-    $(id).addEventListener("error", () => $(id).classList.add("hidden"));
+    const img = $(id);
+    img.addEventListener("error", () => img.classList.add("hidden"));
+    img.addEventListener("load", () => {
+      if (img.naturalWidth === 0) {
+        img.classList.add("hidden");
+      }
+    });
   });
 
   // Avatar editor & shuffle listeners

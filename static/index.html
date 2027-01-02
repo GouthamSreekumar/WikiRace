@@ -72,163 +72,161 @@
 
   <!-- LOBBY VIEW -->
   <main id="view-lobby" class="view">
-    <header class="topbar">
-      <div class="topbar-left">
-        <span class="brand-mini" aria-hidden="true">W</span>
-        <span class="topbar-title">WikiRace Lobby</span>
-        <span id="lobby-connection-pill" class="conn-pill conn-ok">Connected</span>
-      </div>
-      <div class="topbar-right">
-        <div class="room-code-box">
-          <span class="label-muted">Room</span>
+    <div class="lobby-shell">
+      <header class="topbar lobby-topbar">
+        <div class="topbar-left">
+          <h1 class="topbar-title lobby-header-title">WikiRace lobby</h1>
+          <span id="lobby-connection-pill" class="conn-pill conn-ok">Connected</span>
+        </div>
+        <div class="topbar-right">
+          <span class="label-muted lobby-room-label">Room</span>
           <strong id="lobby-room-code" class="lobby-room-code-value">------</strong>
-          <button id="btn-copy-invite" class="btn btn-secondary btn-sm" type="button">
+          <button id="btn-copy-invite" class="btn btn-primary lobby-invite-btn" type="button">
             Copy invite link
           </button>
-        </div>
-        <button class="btn btn-ghost btn-sm theme-toggle-btn" type="button" data-theme-toggle aria-pressed="false">
-          Dark theme
-        </button>
-        <button id="btn-leave-room" class="btn btn-ghost btn-sm" type="button">
-          Leave
-        </button>
-      </div>
-    </header>
-
-    <div class="lobby-grid">
-      <!-- Players card -->
-      <section class="card lobby-players-card" aria-label="Players in room">
-        <div class="card-header">
-          <h2>Players (<span id="lobby-player-count">0</span>/8)</h2>
-        </div>
-        <ul id="lobby-players-list" class="player-list"></ul>
-      </section>
-
-      <!-- Config card -->
-      <section class="card lobby-setup-card" aria-label="Race setup">
-        <div class="card-header">
-          <h2>Race Setup</h2>
-          <span id="lobby-role-badge" class="badge"></span>
-        </div>
-
-        <div class="lobby-articles-grid">
-          <!-- Start article card -->
-          <div class="config-slot article-card" data-slot="start">
-            <div class="slot-header">
-              <h3>Start Article</h3>
-              <span id="badge-start-mode" class="mode-pill hidden">Random</span>
-            </div>
-
-            <div id="selected-start-title" class="article-card-title hidden">Not selected</div>
-            <div id="ro-start-title" class="article-card-title hidden">Waiting for host…</div>
-            <div id="slot-status-start" class="slot-status hidden" role="status"></div>
-
-            <div id="host-controls-start" class="host-slot-controls hidden">
-              <div class="manual-picker" id="manual-picker-start">
-                <div class="search-wrap">
-                  <label for="search-start" class="sr-only">Search start Wikipedia article</label>
-                  <input id="search-start" type="search" placeholder="Search Wikipedia article…" autocomplete="off" />
-                  <ul id="suggestions-start" class="suggestions hidden" role="listbox" aria-label="Start article suggestions"></ul>
-                </div>
-                <div class="slot-actions-row">
-                  <button type="button" class="btn btn-secondary btn-sm seg-btn" data-slot="start" data-mode="random">
-                    Switch to Random
-                  </button>
-                </div>
-              </div>
-
-              <div class="random-picker hidden" id="random-picker-start">
-                <div class="slot-actions-row">
-                  <button id="btn-reroll-start" class="btn btn-secondary btn-sm" type="button">
-                    Re-roll
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-sm seg-btn" data-slot="start" data-mode="manual">
-                    Pick manually
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Target article card -->
-          <div class="config-slot article-card" data-slot="end">
-            <div class="slot-header">
-              <h3>Target Article</h3>
-              <span id="badge-end-mode" class="mode-pill hidden">Random</span>
-            </div>
-
-            <div id="selected-end-title" class="article-card-title hidden">Not selected</div>
-            <div id="ro-end-title" class="article-card-title hidden">Waiting for host…</div>
-            <div id="slot-status-end" class="slot-status hidden" role="status"></div>
-
-            <div id="lobby-target-summary" class="target-summary-card hidden">
-              <img id="lobby-target-thumb" class="target-summary-thumb hidden" alt="" referrerpolicy="no-referrer" />
-              <div class="target-summary-body">
-                <strong id="lobby-target-name" class="sr-only"></strong>
-                <div id="lobby-target-desc" class="target-summary-desc hidden"></div>
-                <p id="lobby-target-extract" class="target-summary-extract hidden"></p>
-                <button id="btn-lobby-target-expand" class="btn-expand-summary hidden" type="button" aria-expanded="false">
-                  Read full summary
-                </button>
-              </div>
-            </div>
-
-            <div id="host-controls-end" class="host-slot-controls hidden">
-              <div class="manual-picker" id="manual-picker-end">
-                <div class="search-wrap">
-                  <label for="search-end" class="sr-only">Search target Wikipedia article</label>
-                  <input id="search-end" type="search" placeholder="Search Wikipedia target…" autocomplete="off" />
-                  <ul id="suggestions-end" class="suggestions hidden" role="listbox" aria-label="Target article suggestions"></ul>
-                </div>
-                <div class="slot-actions-row">
-                  <button type="button" class="btn btn-secondary btn-sm seg-btn" data-slot="end" data-mode="random">
-                    Switch to Random
-                  </button>
-                </div>
-              </div>
-
-              <div class="random-picker hidden" id="random-picker-end">
-                <div class="slot-actions-row">
-                  <button id="btn-reroll-end" class="btn btn-secondary btn-sm" type="button">
-                    Re-roll
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-sm seg-btn" data-slot="end" data-mode="manual">
-                    Pick manually
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Read-only rule + waiting state for non-hosts -->
-        <div id="lobby-readonly-config" class="readonly-config hidden">
-          <div class="summary-slot rule-summary-row">
-            <span class="label-muted">Tab Switching</span>
-            <strong id="ro-tab-rule">Allowed</strong>
-          </div>
-          <p class="waiting-host-note" role="status">Waiting for the host to start</p>
-        </div>
-
-        <!-- Host rule + Start race CTA -->
-        <div id="lobby-host-config" class="host-config hidden">
-          <div class="config-slot rule-slot">
-            <label class="checkbox-row" for="toggle-tab-disqualify">
-              <input id="toggle-tab-disqualify" type="checkbox" />
-              <span>
-                <strong>No tab switching</strong>
-                <span class="hint-text inline-hint">Disqualify players who switch away from this tab during the
-                  race.</span>
-              </span>
-            </label>
-          </div>
-
-          <button id="btn-start-game" class="btn btn-primary btn-lg" type="button" disabled>
-            Start race
+          <button class="btn btn-secondary theme-toggle-btn lobby-theme-btn" type="button" data-theme-toggle aria-pressed="false">
+            Dark theme
           </button>
-          <p id="start-game-hint" class="start-game-hint" aria-live="polite"></p>
+          <button id="btn-leave-room" class="btn btn-secondary lobby-leave-btn" type="button">
+            Leave
+          </button>
         </div>
-      </section>
+      </header>
+
+      <div class="lobby-grid">
+        <!-- Players card -->
+        <section class="card lobby-players-card" aria-label="Players in room">
+          <div class="card-header">
+            <h2>Players <span id="lobby-player-count">0</span>/8</h2>
+          </div>
+          <ul id="lobby-players-list" class="player-list"></ul>
+        </section>
+
+        <!-- Config card -->
+        <section class="card lobby-setup-card" aria-label="Race setup">
+          <div class="card-header">
+            <h2>Race setup</h2>
+            <span id="lobby-role-badge" class="badge"></span>
+          </div>
+
+          <div class="lobby-articles-grid">
+            <!-- Start article card -->
+            <div class="config-slot article-card" data-slot="start">
+              <div class="slot-header">
+                <h3>START</h3>
+                <span id="badge-start-mode" class="mode-pill hidden">Random</span>
+              </div>
+
+              <div id="selected-start-title" class="article-card-title hidden">Not selected</div>
+              <div id="ro-start-title" class="article-card-title hidden">Waiting for host…</div>
+              <p id="start-card-desc" class="article-card-desc">Everyone begins on this page.</p>
+              <div id="slot-status-start" class="slot-status hidden" role="status"></div>
+
+              <div id="host-controls-start" class="host-slot-controls hidden">
+                <div class="manual-picker" id="manual-picker-start">
+                  <div class="search-wrap">
+                    <label for="search-start" class="sr-only">Search start Wikipedia article</label>
+                    <input id="search-start" type="search" placeholder="Search Wikipedia article…" autocomplete="off" />
+                    <ul id="suggestions-start" class="suggestions hidden" role="listbox" aria-label="Start article suggestions"></ul>
+                  </div>
+                  <div class="slot-actions-row">
+                    <button type="button" class="btn btn-secondary seg-btn" data-slot="start" data-mode="random">
+                      Switch to Random
+                    </button>
+                  </div>
+                </div>
+
+                <div class="random-picker hidden" id="random-picker-start">
+                  <div class="slot-actions-row">
+                    <button id="btn-reroll-start" class="btn btn-secondary" type="button">
+                      Re-roll
+                    </button>
+                    <button type="button" class="btn btn-secondary seg-btn" data-slot="start" data-mode="manual">
+                      Pick manually
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Target article card -->
+            <div class="config-slot article-card" data-slot="end">
+              <div class="slot-header">
+                <h3>TARGET</h3>
+                <span id="badge-end-mode" class="mode-pill hidden">Random</span>
+              </div>
+
+              <div id="selected-end-title" class="article-card-title hidden">Not selected</div>
+              <div id="ro-end-title" class="article-card-title hidden">Waiting for host…</div>
+              <div id="slot-status-end" class="slot-status hidden" role="status"></div>
+
+              <div id="lobby-target-summary" class="target-summary-card hidden">
+                <img id="lobby-target-thumb" class="target-summary-thumb hidden" alt="" referrerpolicy="no-referrer" />
+                <div class="target-summary-body">
+                  <strong id="lobby-target-name" class="sr-only"></strong>
+                  <div id="lobby-target-desc" class="target-summary-desc hidden"></div>
+                  <p id="lobby-target-extract" class="target-summary-extract hidden"></p>
+                  <button id="btn-lobby-target-expand" class="btn-expand-summary hidden" type="button" aria-expanded="false">
+                    Read full summary
+                  </button>
+                </div>
+              </div>
+
+              <div id="host-controls-end" class="host-slot-controls hidden">
+                <div class="manual-picker" id="manual-picker-end">
+                  <div class="search-wrap">
+                    <label for="search-end" class="sr-only">Search target Wikipedia article</label>
+                    <input id="search-end" type="search" placeholder="Search Wikipedia target…" autocomplete="off" />
+                    <ul id="suggestions-end" class="suggestions hidden" role="listbox" aria-label="Target article suggestions"></ul>
+                  </div>
+                  <div class="slot-actions-row">
+                    <button type="button" class="btn btn-secondary seg-btn" data-slot="end" data-mode="random">
+                      Switch to Random
+                    </button>
+                  </div>
+                </div>
+
+                <div class="random-picker hidden" id="random-picker-end">
+                  <div class="slot-actions-row">
+                    <button id="btn-reroll-end" class="btn btn-secondary" type="button">
+                      Re-roll
+                    </button>
+                    <button type="button" class="btn btn-secondary seg-btn" data-slot="end" data-mode="manual">
+                      Pick manually
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Read-only rule + waiting state for non-hosts -->
+          <div id="lobby-readonly-config" class="readonly-config hidden">
+            <div class="summary-slot rule-summary-row">
+              <span class="label-muted">Tab Switching</span>
+              <strong id="ro-tab-rule">Allowed</strong>
+            </div>
+            <p class="waiting-host-note" role="status">Waiting for the host to start</p>
+          </div>
+
+          <!-- Host rule + Start race CTA -->
+          <div id="lobby-host-config" class="host-config hidden">
+            <div class="rule-slot">
+              <label class="checkbox-row" for="toggle-tab-disqualify">
+                <input id="toggle-tab-disqualify" type="checkbox" />
+                <span>
+                  <strong>No tab switching</strong> · switching away disqualifies you
+                </span>
+              </label>
+            </div>
+
+            <button id="btn-start-game" class="btn btn-primary btn-lg lobby-start-btn" type="button" disabled>
+              Start race
+            </button>
+            <p id="start-game-hint" class="start-game-hint" aria-live="polite"></p>
+          </div>
+        </section>
+      </div>
     </div>
   </main>
 
