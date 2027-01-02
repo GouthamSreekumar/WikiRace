@@ -16,24 +16,15 @@
 
   <!-- LANDING VIEW -->
   <main id="view-landing" class="view active">
+    <button id="btn-theme-toggle" class="btn btn-ghost btn-sm theme-toggle-btn landing-theme-btn" type="button" data-theme-toggle aria-pressed="false">Dark theme</button>
     <div class="landing-shell">
       <section class="landing-hero" aria-label="About WikiRace">
-        <div class="landing-brand">
-          <div class="landing-brand-main">
-            <span class="brand-badge" aria-hidden="true">W</span>
-            <h1 class="landing-hero-title">WikiRace</h1>
-          </div>
-          <button id="btn-theme-toggle" class="btn btn-ghost btn-sm theme-toggle-btn landing-theme-btn" type="button" data-theme-toggle aria-pressed="false">Dark theme</button>
-        </div>
-        <p class="landing-hero-desc">Race friends across Wikipedia links to reach the target article first.</p>
+        <h1 class="landing-hero-title">WikiRace</h1>
+        <p class="landing-hero-desc">Race your friends from one Wikipedia article to another, using only links.</p>
         <div class="landing-example" aria-label="Example route: Banana to link to link to Moon">
           <span class="landing-example-node">Banana</span>
-          <span class="landing-example-arrow" aria-hidden="true">&rarr;</span>
-          <span class="landing-example-step">link</span>
-          <span class="landing-example-arrow" aria-hidden="true">&rarr;</span>
-          <span class="landing-example-step">link</span>
-          <span class="landing-example-arrow" aria-hidden="true">&rarr;</span>
-          <span class="landing-example-node">Moon</span>
+          <span class="landing-example-arrow" aria-hidden="true">→ link → link →</span>
+          <span class="landing-example-end">Moon</span>
         </div>
         <p class="landing-meta">Up to 8 players · No account needed</p>
       </section>
@@ -47,29 +38,29 @@
           <button id="landing-avatar-preview-btn" class="avatar-preview-btn landing-avatar-preview-btn" type="button"
             aria-label="Customize avatar" title="Customize avatar"></button>
           <div class="landing-avatar-actions">
-            <button id="btn-landing-shuffle" class="btn btn-secondary btn-sm avatar-action-btn" type="button"
+            <button id="btn-landing-shuffle" class="btn btn-secondary avatar-action-btn" type="button"
               title="Randomize avatar" aria-label="Randomize avatar">Shuffle</button>
-            <button id="btn-landing-avatar-edit" class="btn btn-secondary btn-sm avatar-action-btn"
+            <button id="btn-landing-avatar-edit" class="btn btn-secondary avatar-action-btn"
               type="button">Customize</button>
           </div>
         </div>
 
-        <div class="form-group">
-          <label for="input-username">Your Username</label>
+        <label class="landing-field" for="input-username">
+          Your username
           <input id="input-username" type="text" maxlength="24" autocomplete="nickname" placeholder="e.g. AdaLovelace" />
-        </div>
+        </label>
 
         <div class="landing-actions">
-          <button id="btn-create-room" class="btn btn-primary btn-lg" type="button">
+          <button id="btn-create-room" class="btn btn-primary" type="button">
             Create new room
           </button>
 
-          <div class="divider"><span>or join with a code</span></div>
+          <div class="landing-divider">or join a friend’s room</div>
 
           <form id="form-join-room" class="join-row">
             <label for="input-room-code" class="sr-only">Room code</label>
             <input id="input-room-code" type="text" maxlength="6" autocomplete="off" spellcheck="false"
-              placeholder="Room code" />
+              placeholder="6-CHAR CODE" />
             <button id="btn-join-room" class="btn btn-secondary" type="submit">
               Join
             </button>

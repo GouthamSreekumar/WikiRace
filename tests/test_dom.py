@@ -1437,7 +1437,7 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
 
             await _set_metrics(1280, 800, False, 59)
             landing_desktop = await _cdp_eval(cdp, landing_probe_js, msg_id=60)
-            assert landing_desktop["landingBg"] == "rgb(244, 246, 250)"
+            assert landing_desktop["landingBg"] == "rgb(238, 242, 250)"
             assert landing_desktop["cardBg"] == "rgb(255, 255, 255)"
             assert landing_desktop["heroRight"] <= landing_desktop["cardLeft"]
             assert "WikiRace" in landing_desktop["heroText"]
@@ -1451,6 +1451,32 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
             assert landing_desktop["minTouchHeight"] >= 43.5
             assert landing_desktop["minTouchWidth"] >= 43.5
             assert landing_desktop["scrollWidth"] <= landing_desktop["vw"]
+
+            # Mockup home metrics: 64px heading, 24px desktop card radius, #2454D6 primary CTA & Moon pill
+            home_mockup_desktop = await _cdp_eval(
+                cdp,
+                """
+                (() => {
+                  const h1 = document.querySelector('.landing-hero-title');
+                  const card = document.querySelector('.landing-card');
+                  const endPill = document.querySelector('.landing-example-end');
+                  const createBtn = document.getElementById('btn-create-room');
+                  return {
+                    h1FontSize: parseFloat(getComputedStyle(h1).fontSize),
+                    cardRadius: parseFloat(getComputedStyle(card).borderTopLeftRadius),
+                    endPillBg: getComputedStyle(endPill).backgroundColor,
+                    createBg: getComputedStyle(createBtn).backgroundColor,
+                    createHeight: createBtn.getBoundingClientRect().height,
+                  };
+                })()
+                """,
+                msg_id=600,
+            )
+            assert home_mockup_desktop["h1FontSize"] == 64
+            assert home_mockup_desktop["cardRadius"] == 24
+            assert home_mockup_desktop["endPillBg"] == "rgb(36, 84, 214)"
+            assert home_mockup_desktop["createBg"] == "rgb(36, 84, 214)"
+            assert home_mockup_desktop["createHeight"] >= 52
 
             # Verify dark / white theme toggle on landing + persistence
             theme_landing_res = await _cdp_eval(
@@ -1531,6 +1557,37 @@ async def test_join_and_lobby_avatar_editor_in_real_browser() -> None:
             assert landing_phone["joinBottom"] <= landing_phone["vh"]
             assert landing_phone["minTouchHeight"] >= 43.5
             assert landing_phone["minTouchWidth"] >= 43.5
+            assert 118 <= landing_phone["avatarWidth"] <= 122
+
+            home_mockup_phone = await _cdp_eval(
+                cdp,
+                """
+                (() => {
+                  const h1 = document.querySelector('.landing-hero-title');
+                  const card = document.querySelector('.landing-card');
+                  const sh = document.getElementById('btn-landing-shuffle').getBoundingClientRect().width;
+                  const cu = document.getElementById('btn-landing-avatar-edit').getBoundingClientRect().width;
+                  return {
+                    h1FontSize: parseFloat(getComputedStyle(h1).fontSize),
+                    cardRadius: parseFloat(getComputedStyle(card).borderTopLeftRadius),
+                    btnWidthDiff: Math.abs(sh - cu),
+                  };
+                })()
+                """,
+                msg_id=641,
+            )
+            assert home_mockup_phone["h1FontSize"] == 34
+            assert home_mockup_phone["cardRadius"] == 16
+            assert home_mockup_phone["btnWidthDiff"] <= 2
+
+            # Verify 320px narrow mobile renders with zero sideways overflow
+            await _set_metrics(320, 568, True, 642)
+            narrow_overflow = await _cdp_eval(
+                cdp,
+                "(() => ({ sw: document.documentElement.scrollWidth, vw: window.innerWidth }))()",
+                msg_id=643,
+            )
+            assert narrow_overflow["sw"] <= narrow_overflow["vw"]
 
             await _clear_metrics(66)
 
